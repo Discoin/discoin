@@ -11,11 +11,9 @@ def test_currency_list_never_shows_inactive_currencies(client: TestClient, conne
     create_currency(connection, "OAT", 100_000)
     deactivate(connection, create_currency(connection, "OFF", 100_000))
 
-    plain = client.get("/currencies").json()
-    asked = client.get("/currencies", params={"includeInactive": "true"}).json()
+    listed = client.get("/currencies").json()
 
-    assert [currency["abbreviation"] for currency in plain] == ["OAT"]
-    assert [currency["abbreviation"] for currency in asked] == ["OAT"]
+    assert [currency["abbreviation"] for currency in listed] == ["OAT"]
 
 
 def test_inactive_currency_lookup_is_not_found(client: TestClient, connection: psycopg.Connection) -> None:

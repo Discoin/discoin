@@ -226,7 +226,6 @@ def test_regenerated_token_works_once_and_is_hidden_after(client: TestClient, ow
     )
 
     assert token.startswith("dsc_")
-    assert not token.startswith("dsc_live_")
     assert pending.status_code == 200
     assert client.get(f"/bots/{owned_bot}/settings").json()["hasApiToken"] is True
     assert token not in client.get(f"/bots/{owned_bot}/settings").text

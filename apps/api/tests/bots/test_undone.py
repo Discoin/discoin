@@ -366,7 +366,7 @@ def test_a_delivered_or_handled_event_does_not_hide_the_item(
     assert exchange.undone_ids(exchange.sender) == [created]
 
 
-def test_the_new_routes_leave_the_other_transaction_routes_reachable(exchange: Exchange, client: TestClient) -> None:
+def test_the_undone_routes_leave_the_other_transaction_routes_reachable(exchange: Exchange, client: TestClient) -> None:
     pending = exchange.add("Pending")
     undone = exchange.add("Reversed")
 

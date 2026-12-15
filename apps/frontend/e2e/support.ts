@@ -31,8 +31,7 @@ export async function expectWcagCompliance(page: Page): Promise<void> {
   expect(results.violations).toEqual([]);
 }
 
-const LOADING_PLACEHOLDERS =
-  ".loadable__loading:not(.specimen *), .site-header__ticker-note";
+const LOADING_PLACEHOLDERS = ".loadable__loading, .site-header__ticker-note";
 
 export async function waitForData(page: Page): Promise<void> {
   await expect(page.locator(LOADING_PLACEHOLDERS)).toHaveCount(0);

@@ -410,7 +410,7 @@ def test_admin_list_leaves_out_a_removed_currency(market: Market) -> None:
     assert admin == ["GEM", "PBL"]
 
 
-def test_leak_2_and_5_a_removed_abbreviation_is_free_for_a_new_live_currency(market: Market) -> None:
+def test_a_removed_abbreviation_is_free_for_a_new_live_currency(market: Market) -> None:
     market.remove_currency(market.oats)
 
     added = add_currency(market.client, market.gem_bot, "OAT")
@@ -419,7 +419,7 @@ def test_leak_2_and_5_a_removed_abbreviation_is_free_for_a_new_live_currency(mar
     assert market.client.get("/currencies/oat").json()["id"] == added["currency"]["id"]
 
 
-def test_leak_4_history_is_not_recorded_for_a_removed_currency(market: Market) -> None:
+def test_history_is_not_recorded_for_a_removed_currency(market: Market) -> None:
     market.remove_currency(market.oats)
     before = market.connection.execute("SELECT count(*) AS points FROM currency_history").fetchone()
 
@@ -429,7 +429,7 @@ def test_leak_4_history_is_not_recorded_for_a_removed_currency(market: Market) -
     assert after == before
 
 
-def test_leak_6_removed_currency_trades_stay_in_feeds(market: Market) -> None:
+def test_removed_currency_trades_stay_in_feeds(market: Market) -> None:
     traded = insert_transaction(market.connection, market.gems, market.oats, NOW - timedelta(hours=1))
     market.remove_currency(market.oats)
     log_in(market.client, market.connection, USER_ID)
@@ -441,7 +441,7 @@ def test_leak_6_removed_currency_trades_stay_in_feeds(market: Market) -> None:
 
 
 @pytest.mark.parametrize("side", ["fromCurrencyId", "toCurrencyId"])
-def test_leak_7_quote_treats_a_removed_currency_as_unknown(market: Market, side: str) -> None:
+def test_quote_treats_a_removed_currency_as_unknown(market: Market, side: str) -> None:
     market.remove_currency(market.oats)
     other = "toCurrencyId" if side == "fromCurrencyId" else "fromCurrencyId"
 
@@ -450,7 +450,7 @@ def test_leak_7_quote_treats_a_removed_currency_as_unknown(market: Market, side:
     assert (response.status_code, response.json()["field"]) == (404, side)
 
 
-def test_leak_8_daily_cap_counts_only_the_live_currency_with_that_abbreviation(market: Market) -> None:
+def test_daily_cap_counts_only_the_live_currency_with_that_abbreviation(market: Market) -> None:
     for _ in range(3):
         market.convert(market.gems, market.oats)
 
@@ -464,7 +464,7 @@ def test_leak_8_daily_cap_counts_only_the_live_currency_with_that_abbreviation(m
     assert created["status"] == "Pending"
 
 
-def test_leak_11_no_new_webhook_is_queued_for_a_removed_currency(market: Market) -> None:
+def test_no_new_webhook_is_queued_for_a_removed_currency(market: Market) -> None:
     connect_webhook(market.connection, market.oats)
     traded = insert_transaction(market.connection, market.gems, market.oats, NOW, status="Pending")
     market.connection.execute("UPDATE currencies SET active = false, removed_at = %s WHERE id = %s", (NOW, market.oats))
@@ -481,7 +481,7 @@ def test_leak_11_no_new_webhook_is_queued_for_a_removed_currency(market: Market)
     assert market.deliveries() == []
 
 
-def test_leak_12_blocks_never_reverse_trades_with_a_removed_currency(market: Market) -> None:
+def test_blocks_never_reverse_trades_with_a_removed_currency(market: Market) -> None:
     kept = insert_transaction(market.connection, market.gems, market.pebbles, NOW - timedelta(hours=2))
     touched = insert_transaction(market.connection, market.gems, market.oats, NOW - timedelta(hours=1))
     market.remove_currency(market.oats)
@@ -495,7 +495,7 @@ def test_leak_12_blocks_never_reverse_trades_with_a_removed_currency(market: Mar
     assert market.reserve(market.gems) != gems_before
 
 
-def test_leak_15_admin_bot_list_leaves_out_removed_bots(market: Market) -> None:
+def test_admin_bot_list_leaves_out_removed_bots(market: Market) -> None:
     market.remove_bot(market.oat_bot)
 
     listed = [bot["id"] for bot in market.client.get("/admin/bots").json()]
