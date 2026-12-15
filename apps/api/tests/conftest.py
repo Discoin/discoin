@@ -57,8 +57,8 @@ def connection(database_url: str) -> Iterator[psycopg.Connection[DictRow]]:
 
 
 @pytest.fixture
-def api_environment(monkeypatch: pytest.MonkeyPatch, database_url: str, redis_url: str, redis: Redis) -> None:
-    monkeypatch.setenv("DATABASE_URL", database_url)
+def settings_environment(monkeypatch: pytest.MonkeyPatch, server_database_url: str, redis_url: str) -> None:
+    monkeypatch.setenv("DATABASE_URL", server_database_url)
     monkeypatch.setenv("REDIS_URL", redis_url)
     monkeypatch.setenv("FIRST_ADMIN_IDS", ADMIN_ID)
     monkeypatch.setenv("DISCORD_CLIENT_ID", "discord-client")
@@ -66,6 +66,13 @@ def api_environment(monkeypatch: pytest.MonkeyPatch, database_url: str, redis_ur
     monkeypatch.setenv("DISCORD_REDIRECT_URI", "https://api.example.com/auth/discord/callback")
     monkeypatch.setenv("FRONTEND_URL", FRONTEND_URL)
     monkeypatch.setenv("WEBHOOK_SECRET_KEY", WEBHOOK_SECRET_KEY)
+
+
+@pytest.fixture
+def api_environment(
+    settings_environment: None, monkeypatch: pytest.MonkeyPatch, database_url: str, redis: Redis
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", database_url)
 
 
 @pytest.fixture

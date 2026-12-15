@@ -48,7 +48,9 @@ def test_first_admins_are_not_seeded_again_once_an_admin_exists(
     assert admin_ids(connection) == [ADMIN_ID]
 
 
-def test_startup_fails_with_a_malformed_first_admin(api_environment: None, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_startup_fails_with_a_malformed_first_admin(
+    settings_environment: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("FIRST_ADMIN_IDS", f"{SECOND_ADMIN_ID},not-a-snowflake")
 
     with pytest.raises(InvalidSettingError, match="FIRST_ADMIN_IDS"):

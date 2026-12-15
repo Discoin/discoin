@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   choosePickerOption,
   expectWcagCompliance,
+  expectWcagComplianceInBothThemes,
   openPage,
 } from "./support.js";
 
@@ -88,22 +89,19 @@ test("regenerating the secret asks first and warns about signing", async ({
   ).toBeFocused();
 });
 
-for (const theme of ["light", "dark"] as const) {
-  test(`a freshly generated secret meets WCAG 2.2 AA in the ${theme} theme`, async ({
-    page,
-  }) => {
-    await page.emulateMedia({ colorScheme: theme });
-    await openTicketBot(page);
-    await webhookPanel(page)
-      .getByRole("button", { name: "Generate webhook secret" })
-      .click();
-    await expect(
-      webhookPanel(page).getByText("Copy it now. Discoin only shows it once."),
-    ).toBeVisible();
+test("a freshly generated secret meets WCAG 2.2 AA in both themes", async ({
+  page,
+}) => {
+  await openTicketBot(page);
+  await webhookPanel(page)
+    .getByRole("button", { name: "Generate webhook secret" })
+    .click();
+  await expect(
+    webhookPanel(page).getByText("Copy it now. Discoin only shows it once."),
+  ).toBeVisible();
 
-    await expectWcagCompliance(page);
-  });
-}
+  await expectWcagComplianceInBothThemes(page);
+});
 
 test("Test sends a test webhook, waits for the bot and says it passed", async ({
   page,
@@ -136,6 +134,7 @@ test("Test without a webhook URL waits for the bot to read its event feed", asyn
   const test = webhookPanel(page).getByRole("button", {
     name: "Test event feed",
   });
+
   const status = webhookPanel(page).getByRole("status");
 
   await expect(test).toHaveText("Test event feed");

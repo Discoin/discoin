@@ -21,14 +21,42 @@ const WCAG_22_AA_TAGS = [
   "wcag22aa",
 ];
 
-export async function expectWcagCompliance(page: Page): Promise<void> {
+const COLOR_SCHEMES = ["light", "dark"] as const;
+
+async function wcagViolations(page: Page) {
   await page.evaluate(() => document.fonts.ready);
 
   const results = await new AxeBuilder({ page })
     .withTags(WCAG_22_AA_TAGS)
     .analyze();
 
-  expect(results.violations).toEqual([]);
+  return results.violations;
+}
+
+export async function expectWcagCompliance(page: Page): Promise<void> {
+  expect(await wcagViolations(page)).toEqual([]);
+}
+
+async function finishColorTransitions(page: Page): Promise<void> {
+  await page.evaluate(() =>
+    Promise.allSettled(
+      document
+        .getAnimations()
+        .filter((animation) => animation instanceof CSSTransition)
+        .map((transition) => transition.finished),
+    ),
+  );
+}
+
+export async function expectWcagComplianceInBothThemes(
+  page: Page,
+): Promise<void> {
+  for (const colorScheme of COLOR_SCHEMES) {
+    await page.emulateMedia({ colorScheme });
+    await finishColorTransitions(page);
+
+    expect.soft(await wcagViolations(page), `${colorScheme} theme`).toEqual([]);
+  }
 }
 
 const LOADING_PLACEHOLDERS = ".loadable__loading, .site-header__ticker-note";

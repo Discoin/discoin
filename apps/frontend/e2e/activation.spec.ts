@@ -1,6 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { expectWcagCompliance, openPage, waitForData } from "./support.js";
+import {
+  expectWcagComplianceInBothThemes,
+  openPage,
+  waitForData,
+} from "./support.js";
 
 const NEW_ADMIN_ID = "176254983017264999";
 
@@ -137,28 +141,24 @@ test("a currency code must be 3 or 4 letters", async ({ page }) => {
   );
 });
 
-for (const theme of ["light", "dark"] as const) {
-  test(`the deactivation review meets WCAG 2.2 AA in the ${theme} theme`, async ({
-    page,
-  }) => {
-    await page.emulateMedia({ colorScheme: theme });
-    await openPage(page, "/admin");
-    await reviewStatusChange(page);
-    await expect(
-      editDialog(page).getByText("This deactivates OAT"),
-    ).toBeVisible();
+test("the deactivation review meets WCAG 2.2 AA in both themes", async ({
+  page,
+}) => {
+  await openPage(page, "/admin");
+  await reviewStatusChange(page);
+  await expect(
+    editDialog(page).getByText("This deactivates OAT"),
+  ).toBeVisible();
 
-    await expectWcagCompliance(page);
-  });
+  await expectWcagComplianceInBothThemes(page);
+});
 
-  test(`the missing page of an inactive currency meets WCAG 2.2 AA in the ${theme} theme`, async ({
-    page,
-  }) => {
-    await page.emulateMedia({ colorScheme: theme });
-    await deactivateOats(page);
-    await goTo(page, "/currency/OAT");
-    await expect(page.getByText("No currency called OAT")).toBeVisible();
+test("the missing page of an inactive currency meets WCAG 2.2 AA in both themes", async ({
+  page,
+}) => {
+  await deactivateOats(page);
+  await goTo(page, "/currency/OAT");
+  await expect(page.getByText("No currency called OAT")).toBeVisible();
 
-    await expectWcagCompliance(page);
-  });
-}
+  await expectWcagComplianceInBothThemes(page);
+});

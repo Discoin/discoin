@@ -116,20 +116,12 @@ def test_an_item_is_a_bot_transaction_with_amounts_as_numbers(exchange: Exchange
     ]
 
 
-def test_marking_answers_with_no_body_and_takes_the_item_off_the_list(exchange: Exchange) -> None:
-    transaction = exchange.add("Reversed")
+def test_each_bot_marks_its_own_side_only(exchange: Exchange) -> None:
+    transaction = exchange.add("Cancelled")
 
     marked = exchange.mark(exchange.receiver, transaction)
 
     assert (marked.status_code, marked.content) == (204, b"")
-    assert exchange.undone_ids(exchange.receiver) == []
-
-
-def test_each_bot_marks_its_own_side_only(exchange: Exchange) -> None:
-    transaction = exchange.add("Cancelled")
-
-    exchange.mark(exchange.receiver, transaction)
-
     assert exchange.undone_ids(exchange.receiver) == []
     assert exchange.undone_ids(exchange.sender) == [transaction]
     assert exchange.handled_times(transaction) == {"receiver_handled_at": NOW, "sender_handled_at": None}

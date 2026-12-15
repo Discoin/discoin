@@ -1,7 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { TOAST_DURATION_MS } from "../src/lib/toasts.js";
-import { PHONE_VIEWPORT, expectWcagCompliance, openPage } from "./support.js";
+import {
+  PHONE_VIEWPORT,
+  expectWcagComplianceInBothThemes,
+  openPage,
+} from "./support.js";
 
 const MIN_TARGET_PX = 24;
 
@@ -103,14 +107,12 @@ test("toasts stack inside a phone screen", async ({ page }) => {
   }
 });
 
-for (const theme of ["light", "dark"] as const) {
-  test(`a showing toast meets WCAG 2.2 AA in the ${theme} theme`, async ({
-    page,
-  }) => {
-    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
-    await showWebhookToast(page);
-    await expect(toast(page, "Webhook saved.")).toBeVisible();
+test("a showing toast meets WCAG 2.2 AA in both themes", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await showWebhookToast(page);
+  const shown = toast(page, "Webhook saved.");
+  await expect(shown).toBeVisible();
 
-    await expectWcagCompliance(page);
-  });
-}
+  await expectWcagComplianceInBothThemes(page);
+  await expect(shown).toBeVisible();
+});

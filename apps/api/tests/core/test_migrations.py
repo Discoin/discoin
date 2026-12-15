@@ -201,35 +201,24 @@ def column_names(connection: psycopg.Connection, table: str) -> set[str]:
     return {row["column_name"] for row in rows}
 
 
-def test_bots_migration_leaves_every_currency_botless_and_live(at_multiplier_release: psycopg.Connection) -> None:
-    rows = at_multiplier_release.execute(
+def test_bots_migration_upgrades_existing_rows(at_multiplier_release: psycopg.Connection) -> None:
+    currencies = at_multiplier_release.execute(
         "SELECT abbreviation, bot_id, removed_at FROM currencies ORDER BY 1"
     ).fetchall()
+    bots = at_multiplier_release.execute("SELECT count(*) AS bots FROM bots").fetchone()["bots"]
+    dropped = {"owner_id", "webhook_url", "webhook_secret_sealed", "api_token_hash"}
+    transaction = at_multiplier_release.execute("SELECT status FROM transactions").fetchone()
+    block = at_multiplier_release.execute("SELECT currency_id, bot_id, unblocked_at FROM blocks").fetchone()
+    delivery = at_multiplier_release.execute("SELECT state, last_error FROM webhook_deliveries").fetchone()
 
-    assert rows == [
+    assert currencies == [
         {"abbreviation": "GEM", "bot_id": None, "removed_at": None},
         {"abbreviation": "OAT", "bot_id": None, "removed_at": None},
     ]
-    assert at_multiplier_release.execute("SELECT count(*) AS bots FROM bots").fetchone()["bots"] == 0
-
-
-def test_bots_migration_drops_owner_token_and_webhook_columns(at_multiplier_release: psycopg.Connection) -> None:
-    dropped = {"owner_id", "webhook_url", "webhook_secret_sealed", "api_token_hash"}
-
+    assert bots == 0
     assert column_names(at_multiplier_release, "currencies") & dropped == set()
-
-
-def test_bots_migration_keeps_pending_transactions_and_blocks(at_multiplier_release: psycopg.Connection) -> None:
-    transaction = at_multiplier_release.execute("SELECT status FROM transactions").fetchone()
-    block = at_multiplier_release.execute("SELECT currency_id, bot_id, unblocked_at FROM blocks").fetchone()
-
     assert transaction == {"status": "Pending"}
     assert block == {"currency_id": UUID(OATS), "bot_id": None, "unblocked_at": None}
-
-
-def test_bots_migration_drops_deliveries_that_lost_their_webhook(at_multiplier_release: psycopg.Connection) -> None:
-    delivery = at_multiplier_release.execute("SELECT state, last_error FROM webhook_deliveries").fetchone()
-
     assert delivery["state"] == "dropped"
     assert delivery["last_error"].startswith("The currency webhook was removed")
 

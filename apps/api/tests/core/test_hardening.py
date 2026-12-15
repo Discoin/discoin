@@ -45,7 +45,9 @@ def test_secret_box_round_trips_and_binds_to_its_context() -> None:
 
 
 @pytest.mark.parametrize("key", ["c2hvcnQ=", "not base64!"])
-def test_startup_rejects_a_bad_webhook_key(api_environment: None, monkeypatch: pytest.MonkeyPatch, key: str) -> None:
+def test_startup_rejects_a_bad_webhook_key(
+    settings_environment: None, monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
     monkeypatch.setenv("WEBHOOK_SECRET_KEY", key)
 
     with pytest.raises(InvalidKeyError):

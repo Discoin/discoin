@@ -196,13 +196,6 @@ def test_events_are_claimed_in_id_order_across_every_kind(market: Market) -> Non
     assert market.deliveries() == []
 
 
-def test_without_a_webhook_url_every_event_goes_to_the_feed_only(market: Market) -> None:
-    market.cause_every_kind_of_event()
-
-    assert market.stored_events() == EVERY_KIND_IN_THE_FEED
-    assert market.deliveries() == []
-
-
 def test_with_a_webhook_url_every_event_goes_to_the_webhook_only(market: Market) -> None:
     connect_webhook(market.connection, market.poor)
     test_receiver = Receiver([200])

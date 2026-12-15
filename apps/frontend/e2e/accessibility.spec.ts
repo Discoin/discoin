@@ -4,7 +4,7 @@ import {
   NARROW_PHONE_VIEWPORT,
   PHONE_VIEWPORT,
   choosePickerOption,
-  expectWcagCompliance,
+  expectWcagComplianceInBothThemes,
   drawerApiDocs,
   drawerResources,
   failLogOutFromDrawer,
@@ -61,55 +61,45 @@ const PAGES = [
     heading: "404: Not Found",
   },
 ];
-const THEMES = ["light", "dark"] as const;
 
-for (const { path, heading } of PAGES) {
-  for (const theme of THEMES) {
-    test(`${path} meets WCAG 2.2 AA in the ${theme} theme`, async ({
-      page,
-    }) => {
-      await page.emulateMedia({ colorScheme: theme });
-      await openPage(page, path);
-      await expect(
-        page.getByRole("heading", { level: 1, name: heading, exact: true }),
-      ).toBeVisible();
-
-      if (path === "/") {
-        await expect(page.getByText("CRN (Corn, removed)")).toBeVisible();
-      }
-
-      await expectWcagCompliance(page);
-    });
-  }
-}
-
-for (const theme of THEMES) {
-  test(`/docs with the Python sample meets WCAG 2.2 AA in the ${theme} theme`, async ({
+for (const { path, title, heading } of PAGES) {
+  test(`${path} has its own title and meets WCAG 2.2 AA in both themes`, async ({
     page,
   }) => {
-    await page.emulateMedia({ colorScheme: theme });
-    await openPage(page, "/docs");
-    await page.getByRole("radio", { name: "Python" }).check();
+    await openPage(page, path);
+    await expect(page).toHaveTitle(title);
     await expect(
-      page.getByRole("group", { name: "Python signature check", exact: true }),
+      page.getByRole("heading", { level: 1, name: heading, exact: true }),
     ).toBeVisible();
 
-    await expectWcagCompliance(page);
+    if (path === "/") {
+      await expect(page.getByText("CRN (Corn, removed)")).toBeVisible();
+    }
+
+    await expectWcagComplianceInBothThemes(page);
   });
 }
+test("/docs with the Python sample meets WCAG 2.2 AA in both themes", async ({
+  page,
+}) => {
+  await openPage(page, "/docs");
+  await page.getByRole("radio", { name: "Python" }).check();
+  await expect(
+    page.getByRole("group", { name: "Python signature check", exact: true }),
+  ).toBeVisible();
 
-for (const theme of THEMES) {
-  test(`/ with no active currencies meets WCAG 2.2 AA in the ${theme} theme`, async ({
-    page,
-  }) => {
-    await page.emulateMedia({ colorScheme: theme });
-    await startWithEveryCurrencyInactive(page);
-    await openPage(page, "/");
-    await expect(page.getByText("No currencies yet")).toBeVisible();
+  await expectWcagComplianceInBothThemes(page);
+});
 
-    await expectWcagCompliance(page);
-  });
-}
+test("/ with no active currencies meets WCAG 2.2 AA in both themes", async ({
+  page,
+}) => {
+  await startWithEveryCurrencyInactive(page);
+  await openPage(page, "/");
+  await expect(page.getByText("No currencies yet")).toBeVisible();
+
+  await expectWcagComplianceInBothThemes(page);
+});
 
 test("the first Tab reaches the skip link, which moves focus to the content", async ({
   page,
@@ -122,13 +112,6 @@ test("the first Tab reaches the skip link, which moves focus to the content", as
 
   await page.keyboard.press("Enter");
   await expect(page.locator("main")).toBeFocused();
-});
-
-test("each page has its own title", async ({ page }) => {
-  for (const { path, title } of PAGES) {
-    await page.goto(path);
-    await expect(page, path).toHaveTitle(title);
-  }
 });
 
 test("pages reflow at 320px without sideways scrolling", async ({ page }) => {
@@ -179,24 +162,17 @@ async function openSwitchConfirmation(page: Page) {
 }
 
 const PICKER_LABELS = ["Bot", "Currency"];
+for (const label of PICKER_LABELS) {
+  test(`the open ${label} picker on /owner meets WCAG 2.2 AA in both themes`, async ({
+    page,
+  }) => {
+    await openPage(page, "/owner");
+    await picker(page, label).focus();
+    await page.keyboard.press("ArrowDown");
 
-for (const theme of THEMES) {
-  for (const label of PICKER_LABELS) {
-    test(`the open ${label} picker on /owner meets WCAG 2.2 AA in the ${theme} theme`, async ({
-      page,
-    }) => {
-      await page.emulateMedia({ colorScheme: theme });
-      await openPage(page, "/owner");
-      await picker(page, label).focus();
-      await page.keyboard.press("ArrowDown");
-
-      await expect(picker(page, label)).toHaveAttribute(
-        "aria-expanded",
-        "true",
-      );
-      await expectWcagCompliance(page);
-    });
-  }
+    await expect(picker(page, label)).toHaveAttribute("aria-expanded", "true");
+    await expectWcagComplianceInBothThemes(page);
+  });
 }
 
 const DIALOG_STEPS = [
@@ -285,18 +261,15 @@ const DIALOG_STEPS = [
 ];
 
 for (const step of DIALOG_STEPS) {
-  for (const theme of THEMES) {
-    test(`the ${step.name} dialog meets WCAG 2.2 AA in the ${theme} theme`, async ({
-      page,
-    }) => {
-      await page.emulateMedia({ colorScheme: theme });
-      await openPage(page, step.path);
-      await step.open(page);
-      await expect(page.getByRole("dialog")).toBeVisible();
+  test(`the ${step.name} dialog meets WCAG 2.2 AA in both themes`, async ({
+    page,
+  }) => {
+    await openPage(page, step.path);
+    await step.open(page);
+    await expect(page.getByRole("dialog")).toBeVisible();
 
-      await expectWcagCompliance(page);
-    });
-  }
+    await expectWcagComplianceInBothThemes(page);
+  });
 }
 
 test("every dialog fits a 320px screen", async ({ page }) => {
@@ -324,47 +297,41 @@ async function openHomeWithDrawer(page: Page, state: LoginState) {
 
   return await openNavDrawer(page);
 }
-
-for (const theme of THEMES) {
-  for (const state of LOGIN_STATES) {
-    test(`the menu drawer ${state} with Resources open meets WCAG 2.2 AA in the ${theme} theme`, async ({
-      page,
-    }) => {
-      await page.emulateMedia({ colorScheme: theme });
-      await page.setViewportSize(PHONE_VIEWPORT);
-      const drawer = await openHomeWithDrawer(page, state);
-      await drawerResources(drawer).click();
-      await expect(drawerApiDocs(drawer)).toBeVisible();
-
-      await expectWcagCompliance(page);
-    });
-  }
-
-  test(`the menu drawer with a logout error meets WCAG 2.2 AA in the ${theme} theme`, async ({
+for (const state of LOGIN_STATES) {
+  test(`the menu drawer ${state} with Resources open meets WCAG 2.2 AA in both themes`, async ({
     page,
   }) => {
-    await page.emulateMedia({ colorScheme: theme });
-    await startWithFailingLogout(page);
     await page.setViewportSize(PHONE_VIEWPORT);
-    await openPage(page, "/");
-    await failLogOutFromDrawer(page);
+    const drawer = await openHomeWithDrawer(page, state);
+    await drawerResources(drawer).click();
+    await expect(drawerApiDocs(drawer)).toBeVisible();
 
-    await expectWcagCompliance(page);
-  });
-
-  test(`the open Resources menu meets WCAG 2.2 AA in the ${theme} theme`, async ({
-    page,
-  }) => {
-    await page.emulateMedia({ colorScheme: theme });
-    await openPage(page, "/");
-    await page.getByRole("button", { name: "Resources" }).click();
-    await expect(
-      page.getByRole("link", { name: "API Docs", exact: true }),
-    ).toBeVisible();
-
-    await expectWcagCompliance(page);
+    await expectWcagComplianceInBothThemes(page);
   });
 }
+
+test("the menu drawer with a logout error meets WCAG 2.2 AA in both themes", async ({
+  page,
+}) => {
+  await startWithFailingLogout(page);
+  await page.setViewportSize(PHONE_VIEWPORT);
+  await openPage(page, "/");
+  await failLogOutFromDrawer(page);
+
+  await expectWcagComplianceInBothThemes(page);
+});
+
+test("the open Resources menu meets WCAG 2.2 AA in both themes", async ({
+  page,
+}) => {
+  await openPage(page, "/");
+  await page.getByRole("button", { name: "Resources" }).click();
+  await expect(
+    page.getByRole("link", { name: "API Docs", exact: true }),
+  ).toBeVisible();
+
+  await expectWcagComplianceInBothThemes(page);
+});
 
 test("the open menu drawer reflows at 320px without sideways scrolling", async ({
   page,
