@@ -200,7 +200,7 @@ Each bot has one row in `bot_feeds` holding its event counter. Each event in `bo
 ## Known limits
 
 - The rate limit counts in fixed one minute windows, so a client can send up to twice the limit across the turn of a minute.
-- Behind the dashboard's nginx, every visitor shares nginx's address. To limit per visitor, start uvicorn with `--proxy-headers` and set `FORWARDED_ALLOW_IPS` to the proxy's address.
+- Behind the dashboard's nginx, the API limits each visitor by the address nginx sees. nginx replaces `X-Forwarded-For` with that address, and compose sets `FORWARDED_ALLOW_IPS` to `*` so uvicorn trusts it. That is safe only while nginx is the one way to reach the API: never publish the API port. If another proxy sits in front of nginx, every visitor shares that proxy's address.
 - The worker checks a webhook host's addresses before connecting, but DNS could change between the check and the connection.
 - The worker sends one webhook at a time.
 - Rotating `WEBHOOK_SECRET_KEY` makes every stored webhook secret unreadable, so owners would need to generate new ones.
