@@ -114,15 +114,16 @@ test("the first Tab reaches the skip link, which moves focus to the content", as
   await expect(page.locator("main")).toBeFocused();
 });
 
-test("pages reflow at 320px without sideways scrolling", async ({ page }) => {
-  await page.setViewportSize(NARROW_PHONE_VIEWPORT);
-
-  for (const { path } of PAGES) {
+for (const { path } of PAGES) {
+  test(`${path} reflows at 320px without sideways scrolling`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(NARROW_PHONE_VIEWPORT);
     await openPage(page, path);
 
-    expect(await pageSidewaysOverflow(page), path).toBeLessThanOrEqual(0);
-  }
-});
+    expect(await pageSidewaysOverflow(page)).toBeLessThanOrEqual(0);
+  });
+}
 
 test("confirming in place keeps keyboard focus in the right spot", async ({
   page,
@@ -272,21 +273,18 @@ for (const step of DIALOG_STEPS) {
   });
 }
 
-test("every dialog fits a 320px screen", async ({ page }) => {
-  await page.setViewportSize(NARROW_PHONE_VIEWPORT);
-
-  for (const step of DIALOG_STEPS) {
+for (const step of DIALOG_STEPS) {
+  test(`the ${step.name} dialog fits a 320px screen`, async ({ page }) => {
+    await page.setViewportSize(NARROW_PHONE_VIEWPORT);
     await openPage(page, step.path);
     await step.open(page);
     const box = await page.getByRole("dialog").boundingBox();
     if (box === null) throw new Error(`The ${step.name} dialog isn't rendered`);
 
-    expect(box.x, step.name).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width, step.name).toBeLessThanOrEqual(
-      NARROW_PHONE_VIEWPORT.width,
-    );
-  }
-});
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(NARROW_PHONE_VIEWPORT.width);
+  });
+}
 
 const LOGIN_STATES = ["logged in", "logged out"] as const;
 type LoginState = (typeof LOGIN_STATES)[number];
@@ -334,19 +332,17 @@ test("the open Resources menu meets WCAG 2.2 AA in both themes", async ({
   await expectWcagComplianceInBothThemes(page);
 });
 
-test("the open menu drawer reflows at 320px without sideways scrolling", async ({
-  page,
-}) => {
-  await page.setViewportSize(NARROW_PHONE_VIEWPORT);
-
-  for (const state of LOGIN_STATES) {
+for (const state of LOGIN_STATES) {
+  test(`the open menu drawer ${state} reflows at 320px without sideways scrolling`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(NARROW_PHONE_VIEWPORT);
     const drawer = await openHomeWithDrawer(page, state);
 
-    expect(await pageSidewaysOverflow(page), state).toBeLessThanOrEqual(0);
-    expect(await sidewaysOverflow(drawer), state).toBeLessThanOrEqual(0);
+    expect(await pageSidewaysOverflow(page)).toBeLessThanOrEqual(0);
+    expect(await sidewaysOverflow(drawer)).toBeLessThanOrEqual(0);
     expect(
       await sidewaysOverflow(drawer.locator(".nav-drawer__middle")),
-      state,
     ).toBeLessThanOrEqual(0);
-  }
-});
+  });
+}

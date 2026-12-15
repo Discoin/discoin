@@ -9,6 +9,11 @@ from app.main import create_app
 from tests.factories import ADMIN_ID, SECOND_ADMIN_ID
 
 
+@pytest.fixture
+def database_url(empty_database_url: str) -> str:
+    return empty_database_url
+
+
 def test_health_checks_the_database(client: TestClient) -> None:
     assert client.get("/health").json() == {"status": "ok"}
     assert client.head("/health").status_code == 200

@@ -47,9 +47,9 @@ test("an error stays inline and never shows a toast", async ({ page }) => {
 test("a toast shows in the status region, never takes focus and closes on its 24 by 24 px close button", async ({
   page,
 }) => {
-  await showWebhookToast(page);
+  await openPage(page, "/owner");
   const webhookUrl = page.getByLabel("Receipt webhook URL");
-  await webhookUrl.focus();
+  await webhookUrl.press("Enter");
   const shown = toast(page, "Webhook saved.");
   const close = shown.getByRole("button", { name: "Close notification" });
 

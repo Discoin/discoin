@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from contextlib import contextmanager
 from uuid import UUID, uuid4
 
 import psycopg
@@ -11,6 +12,7 @@ from redis import Redis
 
 from app.core.config import require_environment_variable
 from app.core.database import current_time
+from app.core.migrations import MIGRATIONS_DIRECTORY, apply_migrations
 from app.main import create_app
 from tests.factories import (
     ADMIN_ID,
@@ -40,14 +42,26 @@ def redis(redis_url: str) -> Iterator[Redis]:
         yield client
 
 
+@pytest.fixture(scope="session")
+def migrated_database_url(server_database_url: str) -> Iterator[str]:
+    with new_schema(server_database_url) as database_url:
+        with psycopg.connect(database_url, autocommit=True) as connection:
+            apply_migrations(connection, MIGRATIONS_DIRECTORY)
+
+        yield database_url
+
+
 @pytest.fixture
-def database_url(server_database_url: str) -> Iterator[str]:
-    schema_name = f"test_{uuid4().hex}"
-    run_statement(server_database_url, sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema_name)))
+def database_url(migrated_database_url: str) -> str:
+    empty_every_table(migrated_database_url)
 
-    yield make_conninfo(server_database_url, options=f"-c search_path={schema_name}")
+    return migrated_database_url
 
-    run_statement(server_database_url, sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema_name)))
+
+@pytest.fixture
+def empty_database_url(server_database_url: str) -> Iterator[str]:
+    with new_schema(server_database_url) as database_url:
+        yield database_url
 
 
 @pytest.fixture
@@ -92,6 +106,26 @@ def as_admin(client: TestClient, connection: psycopg.Connection) -> None:
 @pytest.fixture
 def pair(client: TestClient, connection: psycopg.Connection) -> tuple[UUID, UUID]:
     return create_currency(connection, "RCH", 1_000_000), create_currency(connection, "POR", 100_000)
+
+
+@contextmanager
+def new_schema(server_database_url: str) -> Iterator[str]:
+    schema_name = f"test_{uuid4().hex}"
+    run_statement(server_database_url, sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema_name)))
+
+    yield make_conninfo(server_database_url, options=f"-c search_path={schema_name}")
+
+    run_statement(server_database_url, sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema_name)))
+
+
+def empty_every_table(database_url: str) -> None:
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        # schema_migrations keeps its rows, or the next app start re-runs 0001 against the existing tables.
+        rows = connection.execute(
+            "SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND tablename <> 'schema_migrations'"
+        ).fetchall()
+        tables = sql.SQL(", ").join(sql.Identifier(table) for (table,) in rows)
+        connection.execute(sql.SQL("TRUNCATE {} RESTART IDENTITY CASCADE").format(tables))
 
 
 def run_statement(database_url: str, statement: sql.Composed) -> None:

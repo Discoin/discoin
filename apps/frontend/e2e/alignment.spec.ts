@@ -83,27 +83,43 @@ async function showNewApiToken(page: Page) {
   await page.getByRole("button", { name: "Regenerate token" }).click();
 }
 
+const BASELINE_PAGES = [
+  "/",
+  "/transactions",
+  "/admin",
+  "/currency/OAT",
+  "/owner",
+];
+
 for (const width of [DESKTOP_WIDTH, PHONE_WIDTH]) {
-  test(`text on one line shares a baseline on every page, a new token and the reversal review at ${width}px`, async ({
+  for (const path of BASELINE_PAGES) {
+    test(`text on one line shares a baseline on ${path} at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await openPage(page, path);
+
+      await expectSharedBaselines(page);
+    });
+  }
+
+  test(`text on one line shares a baseline with a new API token at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
-
-    for (const path of [
-      "/",
-      "/transactions",
-      "/admin",
-      "/currency/OAT",
-      "/owner",
-    ]) {
-      await openPage(page, path);
-      await expectSharedBaselines(page);
-    }
-
+    await openPage(page, "/owner");
     await showNewApiToken(page);
-    await expectSharedBaselines(page, [...SHARED_LINES, SECRET_LINE]);
 
+    await expectSharedBaselines(page, [...SHARED_LINES, SECRET_LINE]);
+  });
+
+  test(`text on one line shares a baseline in the reversal review at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await openPage(page, "/owner");
     await openOwnerReversalReview(page);
+
     await expectSharedBaselines(page);
   });
 }

@@ -23,6 +23,11 @@ MIGRATION_SHA256 = {
 }
 
 
+@pytest.fixture
+def database_url(empty_database_url: str) -> str:
+    return empty_database_url
+
+
 def test_applied_migration_files_are_never_edited() -> None:
     hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in MIGRATIONS_DIRECTORY.glob("*.sql")}
 

@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/preact";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { ApiError, ConnectionError } from "../api/errors.js";
@@ -41,7 +47,7 @@ function saveWith(task: () => Promise<string>) {
 }
 
 async function settledState() {
-  await vi.waitFor(() =>
+  await waitFor(() =>
     expect(screen.getByTestId("state").textContent).not.toBe("pending"),
   );
 
@@ -82,5 +88,5 @@ test("an unexpected error ends failed, says so and still escapes", async () => {
   expect(screen.getByRole("status").textContent).toBe(
     UNEXPECTED_FAILURE_MESSAGE,
   );
-  await vi.waitFor(() => expect(onEscaped).toHaveBeenCalledWith(bug));
+  await waitFor(() => expect(onEscaped).toHaveBeenCalledWith(bug));
 });
