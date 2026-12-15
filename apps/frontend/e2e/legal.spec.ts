@@ -2,11 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { openPage } from "./support.js";
 
-const STORED_NAMES = [
-  "discoin_login_state",
-  "discoin_session",
-  "discoin-theme",
-];
+const LOGIN_COOKIES = ["discoin_login_state", "discoin_session"];
 const PAGE_NAME = "Privacy and cookies";
 
 test("the footer link opens the Privacy and cookies page", async ({ page }) => {
@@ -24,14 +20,20 @@ test("the footer link opens the Privacy and cookies page", async ({ page }) => {
   await expect(page).toHaveTitle(`${PAGE_NAME} | Discoin`);
 });
 
-test("the page lists every cookie and storage key the site sets", async ({
+test("the page lists the login cookies and every storage key the site writes", async ({
   page,
 }) => {
   await openPage(page, "/privacy");
+  await page.getByRole("button", { name: /^Theme:/ }).click();
+  const storageKeys = await page.evaluate(() => [
+    ...Object.keys(localStorage),
+    ...Object.keys(sessionStorage),
+  ]);
+  expect(storageKeys).not.toEqual([]);
 
   const table = page.getByRole("table", { name: "Cookies and storage" });
 
-  for (const name of STORED_NAMES) {
+  for (const name of [...LOGIN_COOKIES, ...storageKeys]) {
     await expect(table.getByText(name, { exact: true })).toBeVisible();
   }
 });

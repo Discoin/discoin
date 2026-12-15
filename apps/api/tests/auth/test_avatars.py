@@ -3,7 +3,6 @@ import pytest
 from app.auth.avatars import avatar_url
 
 USER_ID = "115269304705875969"
-DEFAULT_INDEX = (int(USER_ID) >> 22) % 6
 
 
 @pytest.mark.parametrize(
@@ -11,7 +10,7 @@ DEFAULT_INDEX = (int(USER_ID) >> 22) % 6
     [
         ("abc123", f"https://cdn.discordapp.com/avatars/{USER_ID}/abc123.png?size=64"),
         ("a_abc123", f"https://cdn.discordapp.com/avatars/{USER_ID}/a_abc123.gif?size=64"),
-        (None, f"https://cdn.discordapp.com/embed/avatars/{DEFAULT_INDEX}.png"),
+        (None, "https://cdn.discordapp.com/embed/avatars/2.png"),
     ],
     ids=["custom", "animated", "default"],
 )

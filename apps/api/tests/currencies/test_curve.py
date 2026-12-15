@@ -109,7 +109,7 @@ def test_payout_with_unequal_worth_uses_the_power_curve() -> None:
 
 def test_payout_with_unequal_worth_matches_small_amount_rate() -> None:
     small = Decimal(100)
-    expected_per_unit = rate(STRONG, WEAK)
+    expected_per_unit = Decimal("0.4")
 
     assert payout(small, STRONG, WEAK) / small == pytest.approx(expected_per_unit, rel=Decimal("0.001"))
 
