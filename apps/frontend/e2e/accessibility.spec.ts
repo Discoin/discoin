@@ -301,6 +301,7 @@ for (const state of LOGIN_STATES) {
   test(`the menu drawer ${state} with Resources open meets WCAG 2.2 AA in both themes`, async ({
     page,
   }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize(PHONE_VIEWPORT);
     const drawer = await openHomeWithDrawer(page, state);
     await drawerResources(drawer).click();

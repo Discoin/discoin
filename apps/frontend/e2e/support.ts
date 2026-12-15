@@ -146,6 +146,7 @@ export function startWithRenamesLosingConnection(page: Page): Promise<void> {
 export async function openPage(page: Page, path: string): Promise<void> {
   await page.goto(path);
   await waitForData(page);
+  await page.evaluate(() => document.fonts.ready);
 }
 
 export function picker(page: Page, label: string): Locator {

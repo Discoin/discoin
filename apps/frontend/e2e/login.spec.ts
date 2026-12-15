@@ -81,6 +81,7 @@ test("a page that needs a login offers Discord login back to the same page", asy
 test("the logged out view meets WCAG 2.2 AA in both themes", async ({
   page,
 }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await openPage(page, "/admin");
   await logOut(page);
   await expect(page.getByText("Log in to see this page")).toBeVisible();
@@ -188,7 +189,6 @@ test("on a phone, Discoin, the theme toggle and the menu button share one middle
 }) => {
   await page.setViewportSize(PHONE_VIEWPORT);
   await openPage(page, "/");
-  await page.evaluate(() => document.fonts.ready);
   const wordmark = await middleOf(
     page.locator(".site-header__brand > *").first(),
   );

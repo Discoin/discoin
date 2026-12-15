@@ -92,6 +92,7 @@ test("regenerating the secret asks first and warns about signing", async ({
 test("a freshly generated secret meets WCAG 2.2 AA in both themes", async ({
   page,
 }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await openTicketBot(page);
   await webhookPanel(page)
     .getByRole("button", { name: "Generate webhook secret" })

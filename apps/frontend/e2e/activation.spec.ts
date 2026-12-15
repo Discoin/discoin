@@ -156,6 +156,7 @@ test("the deactivation review meets WCAG 2.2 AA in both themes", async ({
 test("the missing page of an inactive currency meets WCAG 2.2 AA in both themes", async ({
   page,
 }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await deactivateOats(page);
   await goTo(page, "/currency/OAT");
   await expect(page.getByText("No currency called OAT")).toBeVisible();

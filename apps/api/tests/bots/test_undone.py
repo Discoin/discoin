@@ -231,13 +231,15 @@ def test_marking_each_batch_drains_the_list(exchange: Exchange) -> None:
     undone = [exchange.add("Reversed", NOW + timedelta(minutes=minute)) for minute in range(3)]
     batches = []
 
-    while batch := exchange.undone_ids(exchange.receiver, limit=2):
+    for _ in range(2):
+        batch = exchange.undone_ids(exchange.receiver, limit=2)
         batches.append(batch)
 
         for transaction in batch:
             exchange.mark(exchange.receiver, transaction)
 
     assert batches == [undone[:2], undone[2:]]
+    assert exchange.undone_ids(exchange.receiver, limit=2) == []
 
 
 def test_an_unmarked_item_comes_first_on_every_call(exchange: Exchange) -> None:
