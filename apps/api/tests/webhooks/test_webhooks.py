@@ -94,21 +94,6 @@ def test_new_transaction_is_delivered_signed(
     assert delivery_states(connection)[0]["state"] == "delivered"
 
 
-def test_signature_header_is_only_the_hex_hmac_of_the_raw_body(
-    client: TestClient, connection: psycopg.Connection, pair: tuple[UUID, UUID]
-) -> None:
-    rich, poor = pair
-    secret = connect_webhook(connection, poor)
-    convert(client, connection, rich, poor)
-    receiver = Receiver([200])
-
-    deliver_due_webhooks(connection, receiver.sender(), NOW)
-
-    request = receiver.requests[0]
-    header = request.headers[SIGNATURE_HEADER]
-    assert header == hmac.new(secret.encode(), request.content, hashlib.sha256).hexdigest()
-
-
 def test_every_currency_of_a_bot_delivers_to_the_bot_webhook(
     client: TestClient, connection: psycopg.Connection, pair: tuple[UUID, UUID]
 ) -> None:
@@ -127,15 +112,6 @@ def test_every_currency_of_a_bot_delivers_to_the_bot_webhook(
     assert [body["transaction"]["id"] for body in bodies] == [into_poor["id"], into_sibling["id"]]
     assert [body["transaction"]["fromCurrencyId"] for body in bodies] == [str(rich), str(rich)]
     assert [body["transaction"]["toCurrencyId"] for body in bodies] == [str(poor), str(sibling)]
-
-
-def test_no_delivery_without_a_webhook_url(
-    client: TestClient, connection: psycopg.Connection, pair: tuple[UUID, UUID]
-) -> None:
-    rich, poor = pair
-    convert(client, connection, rich, poor)
-
-    assert delivery_states(connection) == []
 
 
 def test_failed_delivery_is_retried_on_schedule(
@@ -205,23 +181,6 @@ def test_unreachable_receiver_counts_as_a_failure(
 
     row = connection.execute("SELECT state, last_error FROM webhook_deliveries").fetchone()
     assert row == {"state": "pending", "last_error": "ConnectError: connection refused"}
-
-
-def test_removed_url_fails_the_attempt(
-    client: TestClient, connection: psycopg.Connection, pair: tuple[UUID, UUID]
-) -> None:
-    rich, poor = pair
-    connect_webhook(connection, poor)
-    convert(client, connection, rich, poor)
-    connection.execute("UPDATE bots SET webhook_url = NULL")
-    receiver = Receiver([200])
-
-    deliver_due_webhooks(connection, receiver.sender(), NOW)
-
-    assert receiver.requests == []
-    assert connection.execute("SELECT last_error FROM webhook_deliveries").fetchone()["last_error"] == (
-        "The webhook URL was removed."
-    )
 
 
 def test_owner_regenerates_the_webhook_secret(

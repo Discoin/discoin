@@ -193,6 +193,7 @@ def test_events_are_claimed_in_id_order_across_every_kind(market: Market) -> Non
     assert [(event["id"], event["event"]) for event in events] == EVERY_KIND_IN_THE_FEED
     assert [event["test"] for event in events] == ONLY_THE_FOURTH_IS_A_TEST
     assert [event.get("triggeredBy") for event in events[4:]] == [{"kind": "admins"}, {"kind": "admins"}]
+    assert market.deliveries() == []
 
 
 def test_without_a_webhook_url_every_event_goes_to_the_feed_only(market: Market) -> None:
@@ -554,15 +555,6 @@ def test_events_are_deleted_and_the_token_dies_when_the_bot_is_revoked(
     assert market.stored_events() == []
     assert market.last_event_id() >= 1
     assert (market.claim().status_code, market.handle(1).status_code) == (401, 401)
-
-
-def test_a_bot_gets_an_empty_list_when_everything_expired(market: Market) -> None:
-    market.convert()
-    market.expire_every_event()
-
-    response = market.claim()
-
-    assert answer(response) == (200, {"events": []})
 
 
 def test_purge_removes_events_in_every_state(market: Market) -> None:

@@ -95,15 +95,14 @@ def test_add_checks_every_field(
     assert count_currencies(connection) == 0
 
 
-@pytest.mark.parametrize("missing", ["multiplier", "botId"])
-def test_add_needs_a_multiplier_and_a_bot(
-    client: TestClient, connection: psycopg.Connection, as_admin: None, new_currency: dict, missing: str
+def test_add_needs_a_multiplier(
+    client: TestClient, connection: psycopg.Connection, as_admin: None, new_currency: dict
 ) -> None:
-    without = {key: value for key, value in new_currency.items() if key != missing}
+    without = {key: value for key, value in new_currency.items() if key != "multiplier"}
 
     response = client.post("/admin/currencies", json=without)
 
-    assert (response.status_code, response.json()["field"]) == (400, missing)
+    assert (response.status_code, response.json()["field"]) == (400, "multiplier")
     assert count_currencies(connection) == 0
 
 
@@ -183,7 +182,6 @@ def test_a_new_median_or_multiplier_resets_the_reserve_once(
         ({"multiplier": TOO_LARGE_MULTIPLIER}, "multiplier"),
         ({"weeklyMedian": 0.01, "multiplier": 0.01}, "multiplier"),
         ({"weeklyMedian": 1_000_000_000, "multiplier": 1_000_000}, "multiplier"),
-        ({"weeklyMedian": 50_000, "multiplier": None}, "multiplier"),
         ({"multiplier": None}, "multiplier"),
         ({"active": False, "weeklyMedian": None}, "weeklyMedian"),
     ],

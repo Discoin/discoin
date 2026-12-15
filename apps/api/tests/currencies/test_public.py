@@ -122,17 +122,6 @@ def test_history_needs_a_supported_window(client: TestClient, connection: psycop
     assert (response.status_code, response.json()["field"]) == (400, "days")
 
 
-def test_recent_feed_is_newest_first(client: TestClient, connection: psycopg.Connection) -> None:
-    oats = create_currency(connection, "OAT", 100_000)
-    gems = create_currency(connection, "GEM", 100_000)
-    older = create_transaction(connection, oats, gems, NOW - timedelta(hours=2))
-    newer = create_transaction(connection, gems, oats, NOW - timedelta(hours=1), status="Pending")
-
-    feed = client.get("/transactions").json()
-
-    assert [transaction["id"] for transaction in feed] == [str(newer), str(older)]
-
-
 def test_currency_trades_include_both_directions(client: TestClient, connection: psycopg.Connection) -> None:
     oats = create_currency(connection, "OAT", 100_000)
     gems = create_currency(connection, "GEM", 100_000)

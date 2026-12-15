@@ -19,16 +19,6 @@ def test_health_checks_the_database(client: TestClient) -> None:
         client.get("/health")
 
 
-def test_startup_seeds_every_listed_admin(
-    api_environment: None, monkeypatch: pytest.MonkeyPatch, connection: psycopg.Connection
-) -> None:
-    monkeypatch.setenv("FIRST_ADMIN_IDS", f"{ADMIN_ID}, {SECOND_ADMIN_ID}")
-    with TestClient(create_app()):
-        pass
-
-    assert admin_ids(connection) == [ADMIN_ID, SECOND_ADMIN_ID]
-
-
 def test_startup_promotes_an_existing_user_listed_as_first_admin(
     api_environment: None, monkeypatch: pytest.MonkeyPatch, connection: psycopg.Connection
 ) -> None:

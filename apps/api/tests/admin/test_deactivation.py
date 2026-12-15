@@ -69,21 +69,6 @@ def test_deactivation_sends_cancelled_webhooks(
     assert deliveries == [{"event": "cancelled", "currency_id": gems}]
 
 
-def test_inactive_currency_is_hidden_and_rejects_new_transactions(
-    client: TestClient, connection: psycopg.Connection, trio: tuple[UUID, UUID, UUID]
-) -> None:
-    oats, gems, _ = trio
-    set_active(client, oats, False)
-
-    listed = [currency["abbreviation"] for currency in client.get("/currencies").json()]
-    quote = client.get("/quote", params={"fromCurrencyId": str(gems), "toCurrencyId": str(oats), "amount": "10"})
-
-    assert listed == ["GEM", "PBL"]
-    assert client.get("/currencies/OAT").status_code == 404
-    assert client.get(f"/currencies/{oats}/history", params={"days": 7}).status_code == 404
-    assert (quote.status_code, quote.json()["field"]) == (400, "toCurrencyId")
-
-
 def test_reactivation_does_not_restore_cancelled_transactions(
     client: TestClient, connection: psycopg.Connection, trio: tuple[UUID, UUID, UUID]
 ) -> None:

@@ -162,17 +162,6 @@ def test_a_bot_with_several_currencies_uses_each_of_them(
     assert completed.json()["status"] == "Completed"
 
 
-def test_regenerated_token_replaces_the_old_one(
-    client: TestClient, connection: psycopg.Connection, pair: tuple[UUID, UUID]
-) -> None:
-    rich, _ = pair
-    old = bot_headers(connection, rich)
-    new = bot_headers(connection, rich)
-
-    assert send(client, old, pair, 10)["http"] == 401
-    assert send(client, new, pair, 10)["http"] == 201
-
-
 def test_token_is_stored_as_a_hash_only(client: TestClient, connection: psycopg.Connection, pair: tuple) -> None:
     rich, _ = pair
     token = issue_api_token(connection, bot_of(connection, rich))

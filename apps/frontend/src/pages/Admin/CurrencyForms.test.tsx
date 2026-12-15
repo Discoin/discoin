@@ -102,19 +102,6 @@ test("the picked bot is sent with the new currency", async () => {
   );
 });
 
-test("a missing bot shows on the Bot field", async () => {
-  addCurrency.mockRejectedValue(
-    new ApiError(400, "Pick the bot that runs this currency.", "botId"),
-  );
-  renderForm();
-  fireEvent.click(screen.getByRole("button", { name: "Add currency" }));
-
-  const field = screen.getByLabelText("Bot");
-  await vi.waitFor(() =>
-    expect(field.getAttribute("aria-invalid")).toBe("true"),
-  );
-});
-
 test("an API error on the multiplier shows on its field", async () => {
   addCurrency.mockRejectedValue(
     new ApiError(400, "The reserve multiplier must be above 0.", "multiplier"),

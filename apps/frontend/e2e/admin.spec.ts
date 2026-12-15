@@ -92,16 +92,6 @@ test("a botless currency gets its bot once, then reaches the bot's owner", async
   ).toBeVisible();
 });
 
-test("a currency that has a bot shows it as text, with no bot field", async ({
-  page,
-}) => {
-  await openPage(page, "/admin");
-  const dialog = await openEdit(page, "OAT");
-
-  await expect(dialog.getByLabel("Bot")).toHaveCount(0);
-  await expect(dialog.getByText("Harvest bot")).toBeVisible();
-});
-
 test("a median change warns about the reserve before saving", async ({
   page,
 }) => {

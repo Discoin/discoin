@@ -23,16 +23,21 @@ test("Regenerate asks first and warns the old token stops working", async ({
   await expect(regenerate(page)).toBeFocused();
 });
 
-test("confirming Regenerate replaces the token and says so", async ({
+test("confirming Regenerate replaces the token, says so and shows it once with a copy button", async ({
   page,
 }) => {
   await openPage(page, "/owner");
+  const panel = page.getByRole("region", { name: "API token" });
   await regenerate(page).click();
-  await page.getByRole("button", { name: "Regenerate token" }).click();
+  await panel.getByRole("button", { name: "Regenerate token" }).click();
 
   await expect(
     page.getByText("Token regenerated. Update your bot with the new one."),
   ).toBeVisible();
+  await expect(
+    panel.getByText("Copy it now. Discoin only shows it once."),
+  ).toBeVisible();
+  await expect(panel.getByRole("button", { name: /Copy/ })).toBeVisible();
 });
 
 for (const theme of ["light", "dark"] as const) {

@@ -31,20 +31,6 @@ test("an existing token is never shown again", async ({ page }) => {
   await expect(panel.locator("code")).toHaveCount(0);
 });
 
-test("a regenerated token is shown once with a copy button", async ({
-  page,
-}) => {
-  await openPage(page, "/owner");
-  const panel = tokenPanel(page);
-  await panel.getByRole("button", { name: "Regenerate API token" }).click();
-  await panel.getByRole("button", { name: "Regenerate token" }).click();
-
-  await expect(
-    panel.getByText("Copy it now. Discoin only shows it once."),
-  ).toBeVisible();
-  await expect(panel.getByRole("button", { name: /Copy/ })).toBeVisible();
-});
-
 test("a webhook URL needs a secret first, shown on the URL field", async ({
   page,
 }) => {

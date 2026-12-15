@@ -201,19 +201,12 @@ def test_a_test_lives_ten_minutes(tested: BotUnderTest) -> None:
 
     while_live = [tested.progress(test_id).status_code, tested.mark(test_id).status_code]
     tested.submit_at(test_id, JUST_EXPIRED)
+    expired_progress, expired_mark = tested.progress(test_id), tested.mark(test_id)
 
     assert TEST_LIFETIME == timedelta(minutes=10)
     assert while_live == [200, 200]
-    assert [tested.progress(test_id).status_code, tested.mark(test_id).status_code] == [404, 404]
-
-
-def test_an_expired_unmarked_test_cannot_be_marked(tested: BotUnderTest) -> None:
-    test_id = tested.start()
-    tested.submit_at(test_id, JUST_EXPIRED)
-
-    response = tested.mark(test_id)
-
-    assert (response.status_code, response.json()["message"]) == (404, "No transaction with that ID.")
+    assert expired_progress.status_code == 404
+    assert (expired_mark.status_code, expired_mark.json()["message"]) == (404, "No transaction with that ID.")
 
 
 def test_progress_is_a_404_for_an_unknown_test_and_for_another_bot(tested: BotUnderTest) -> None:

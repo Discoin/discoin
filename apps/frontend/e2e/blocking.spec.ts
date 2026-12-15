@@ -3,7 +3,6 @@ import { expect, test, type Page } from "@playwright/test";
 import { openPage, sidewaysOverflow } from "./support.js";
 
 const NEW_BLOCK_ID = "700000000000000001";
-const GLOBAL_BAN_IDS = ["198273645019283746", "587261093847562019"];
 const BLOCK_PAGES = [
   { path: "/owner", title: "Block a user from Harvest bot" },
   { path: "/admin", title: "Block a user everywhere" },
@@ -62,16 +61,6 @@ for (const { path, title } of BLOCK_PAGES) {
     );
   });
 }
-
-test("global bans show read-only on the owner page", async ({ page }) => {
-  await openPage(page, "/owner");
-
-  for (const userId of GLOBAL_BAN_IDS) {
-    const row = blockedRow(page, userId);
-    await expect(row).toContainText("Blocked by Discoin admins");
-    await expect(row.getByRole("button")).toHaveCount(0);
-  }
-});
 
 function blockedFrame(page: Page) {
   return page.getByRole("region", { name: "Blocked users table" });

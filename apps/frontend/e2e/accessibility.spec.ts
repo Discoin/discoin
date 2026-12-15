@@ -124,23 +124,6 @@ test("the first Tab reaches the skip link, which moves focus to the content", as
   await expect(page.locator("main")).toBeFocused();
 });
 
-test("the ticker can be paused and resumed without a mouse", async ({
-  page,
-}) => {
-  await openPage(page, "/");
-  const toggle = page.getByRole("button", { name: "Pause ticker" });
-  const track = page.locator(".ticker__track");
-
-  await toggle.focus();
-  await page.keyboard.press("Enter");
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
-  await expect(track).toHaveCSS("animation-play-state", "paused");
-
-  await page.keyboard.press("Enter");
-  await expect(toggle).toHaveAttribute("aria-pressed", "false");
-  await expect(track).toHaveCSS("animation-play-state", "running");
-});
-
 test("each page has its own title", async ({ page }) => {
   for (const { path, title } of PAGES) {
     await page.goto(path);

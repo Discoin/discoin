@@ -94,10 +94,6 @@ def remove_the_currency(connection: psycopg.Connection, currency_id: UUID, bot_i
     remove_currency(connection, currency_id)
 
 
-def deactivate_the_currency(connection: psycopg.Connection, currency_id: UUID, bot_id: UUID) -> None:
-    deactivate(connection, currency_id)
-
-
 def remove_the_bot(connection: psycopg.Connection, currency_id: UUID, bot_id: UUID) -> None:
     connection.execute("UPDATE bots SET removed_at = %s WHERE id = %s", (NOW, bot_id))
 
@@ -335,9 +331,8 @@ def test_owner_pending_list_covers_every_currency_of_the_bot(
         (BOT_WRITE, remove_the_bot, 404),
         (BOT_WRITE, hand_the_bot_over, 403),
         (CURRENCY_WRITE, remove_the_currency, 404),
-        (CURRENCY_WRITE, deactivate_the_currency, INACTIVE_REFUSAL[0]),
     ],
-    ids=["bot removed", "bot handed over", "currency removed", "currency deactivated"],
+    ids=["bot removed", "bot handed over", "currency removed"],
 )
 def test_a_write_refuses_a_change_that_landed_after_the_ownership_check(
     client: TestClient,

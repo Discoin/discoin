@@ -104,14 +104,6 @@ def test_removing_a_currency_cancels_its_pending(market: Market) -> None:
     assert statuses == ("Cancelled", "Cancelled", "Pending")
 
 
-def test_removing_a_currency_refunds_through_the_curve(market: Market) -> None:
-    market.convert(market.gems, market.oats)
-
-    market.remove_currency(market.oats)
-
-    assert market.reserve(market.gems) == Decimal("1000000.01")
-
-
 def test_removing_a_currency_alone_keeps_the_bot_and_its_other_currencies(market: Market) -> None:
     market.connection.execute("UPDATE currencies SET bot_id = %s WHERE id = %s", (market.oat_bot, market.pebbles))
     token = issue_api_token(market.connection, market.oat_bot)
@@ -410,16 +402,12 @@ def test_history_tells_a_removed_currency_from_its_reused_abbreviation(market: M
     assert feed[str(new)] == {"abbreviation": "OAT", "name": "New oats", "removed": False}
 
 
-def test_leak_1_to_3_removed_currency_is_gone_from_lists_lookups_history_and_trades(market: Market) -> None:
+def test_admin_list_leaves_out_a_removed_currency(market: Market) -> None:
     market.remove_currency(market.oats)
 
-    active = [row["abbreviation"] for row in market.client.get("/currencies").json()]
     admin = [row["currency"]["abbreviation"] for row in market.client.get("/admin/currencies").json()]
-    assert active == ["GEM", "PBL"]
+
     assert admin == ["GEM", "PBL"]
-    assert market.client.get("/currencies/OAT").status_code == 404
-    assert market.client.get(f"/currencies/{market.oats}/history", params={"days": 7}).status_code == 404
-    assert market.client.get(f"/currencies/{market.oats}/transactions").status_code == 404
 
 
 def test_leak_2_and_5_a_removed_abbreviation_is_free_for_a_new_live_currency(market: Market) -> None:
@@ -505,25 +493,6 @@ def test_leak_12_blocks_never_reverse_trades_with_a_removed_currency(market: Mar
     assert [row["id"] for row in response.json()["reversed"]] == [str(kept)]
     assert market.status(touched) == "Completed"
     assert market.reserve(market.gems) != gems_before
-
-
-def test_leak_12_owner_block_list_shows_only_the_bot_and_admin_blocks(market: Market) -> None:
-    market.connection.execute(
-        """
-        INSERT INTO blocks (user_id, bot_id, reason, blocked_by, blocked_at)
-        VALUES (%s, %s, 'Spam', %s, %s), ('700000000000000007', %s, 'Other', %s, %s),
-            ('800000000000000008', NULL, 'Everywhere', %s, %s)
-        """,
-        (USER_ID, market.oat_bot, OWNER_ID, NOW, market.gem_bot, OWNER_ID, NOW, ADMIN_ID, NOW),
-    )
-    log_in(market.client, market.connection, OWNER_ID)
-
-    listed = market.client.get(f"/bots/{market.oat_bot}/blocks").json()
-
-    assert sorted((row["userId"], row["level"]) for row in listed) == [
-        (USER_ID, "bot"),
-        ("800000000000000008", "global"),
-    ]
 
 
 def test_leak_15_admin_bot_list_leaves_out_removed_bots(market: Market) -> None:

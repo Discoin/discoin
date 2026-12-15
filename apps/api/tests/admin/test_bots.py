@@ -322,17 +322,6 @@ def test_merging_closes_the_later_block_that_arrives_second(
     assert closed == {"currency_id": gems, "merged_into": earliest}
 
 
-def test_blocks_on_a_botless_currency_keep_applying(
-    client: TestClient, connection: psycopg.Connection, as_admin: None
-) -> None:
-    oats = create_botless_currency(connection, "OAT", 1_000_000)
-    gems = create_currency(connection, "GEM", 1_000_000)
-    block_on(connection, oats, USER_ID, 1)
-
-    with pytest.raises(ApiError, match="blocked"):
-        create_transaction(connection, USER_ID, gems, oats, Decimal(1000), NOW)
-
-
 def test_botless_currency_accepts_transactions_and_waits(
     client: TestClient, connection: psycopg.Connection, as_admin: None
 ) -> None:

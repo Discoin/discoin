@@ -21,6 +21,7 @@ from tests.factories import (
 from tests.webhooks.receiver import connect_webhook
 
 OTHER_OWNER_ID = "600000000000000006"
+OTHER_BOT_BLOCKED_ID = "900000000000000009"
 
 
 class Market:
@@ -83,6 +84,10 @@ def test_owner_block_lists_with_admin_blocks_read_only(
 ) -> None:
     as_admin(client, connection)
     client.post("/admin/blocks", json={"userId": "700000000000000007", "reason": "Scam"})
+    connection.execute(
+        "INSERT INTO blocks (user_id, bot_id, reason, blocked_by, blocked_at) VALUES (%s, %s, 'Other', %s, %s)",
+        (OTHER_BOT_BLOCKED_ID, bot_of(connection, market.gems), OTHER_OWNER_ID, NOW),
+    )
     as_owner(client, connection)
 
     created = client.post(market.blocks, json=block_body())

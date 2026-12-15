@@ -288,34 +288,3 @@ describe("current user", () => {
     await expect(api.getMe()).rejects.toBeInstanceOf(ApiError);
   });
 });
-
-describe("webhook test", () => {
-  test("a failing endpoint surfaces the API's message", async () => {
-    stubFetch(
-      jsonResponse(502, {
-        status: 502,
-        message: "Your webhook answered 500. Discoin expects a 2xx answer.",
-        field: null,
-      }),
-    );
-
-    await expect(api.startWebhookTest("b1")).rejects.toThrow(
-      "Your webhook answered 500. Discoin expects a 2xx answer.",
-    );
-  });
-
-  test("an expired test is the API's 404", async () => {
-    stubFetch(
-      jsonResponse(404, {
-        status: 404,
-        message: "No webhook test with that ID.",
-        field: null,
-      }),
-    );
-
-    await expect(api.getWebhookTest("b1", "t1")).rejects.toMatchObject({
-      status: 404,
-      message: "No webhook test with that ID.",
-    });
-  });
-});

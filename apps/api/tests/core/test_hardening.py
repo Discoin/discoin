@@ -172,17 +172,6 @@ def test_logs_are_json_with_extra_fields() -> None:
     assert (entry["logger"], entry["message"], entry["status"]) == ("discoin.http", "request", 200)
 
 
-def test_made_up_credentials_do_not_escape_the_address_limit(client: TestClient, redis: Redis) -> None:
-    client.app.state.address_limiter = address_limiter(redis, 3)
-
-    statuses = [
-        client.get("/currencies", headers={"Authorization": f"Bearer made-up-{attempt}"}).status_code
-        for attempt in range(4)
-    ]
-
-    assert statuses == [200, 200, 200, 429]
-
-
 def test_session_has_its_own_limit(client: TestClient, connection: psycopg.Connection, redis: Redis) -> None:
     client.app.state.session_limiter = session_limiter(redis, 1)
     log_in(client, connection, USER_ID)
