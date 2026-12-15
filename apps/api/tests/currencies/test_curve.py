@@ -22,7 +22,7 @@ def test_value_is_worth_over_reserve_and_rate_is_the_value_ratio() -> None:
 
 
 EVEN = CurveSide(reserve=Decimal(300))
-REMAINING = [Decimal("0.01"), Decimal(50), Decimal("1234.56")]
+REMAINING = [Decimal("0.02"), Decimal(50), Decimal("1234.56")]
 
 
 @pytest.mark.parametrize(

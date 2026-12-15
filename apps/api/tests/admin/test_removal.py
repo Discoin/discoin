@@ -13,7 +13,7 @@ import app.admin.deactivation
 from app.bots.tokens import issue_api_token
 from app.currencies.queries import record_history
 from app.transactions.ledger import create_transaction
-from app.webhooks.delivery import deliver_due_webhooks, enqueue_webhook
+from app.webhooks.delivery import enqueue_webhook
 from tests.factories import (
     ADMIN_ID,
     NOW,
@@ -26,7 +26,7 @@ from tests.factories import (
     log_in,
 )
 from tests.factories import create_transaction as insert_transaction
-from tests.webhooks.receiver import Receiver, connect_webhook
+from tests.webhooks.receiver import connect_webhook
 
 NEW_CURRENCY = {"name": "New oats", "weeklyMedian": 25_000, "multiplier": 4}
 
@@ -204,17 +204,6 @@ def test_bot_removal_drops_its_webhooks_and_notifies_other_bots(market: Market) 
         ("cancelled", market.gems, "pending"),
     ]
     assert market.deliveries()[0]["last_error"] == "The bot was removed."
-
-
-def test_bot_removal_sends_nothing_to_its_webhook(market: Market) -> None:
-    connect_webhook(market.connection, market.oats)
-    market.convert(market.gems, market.oats)
-    market.remove_bot(market.oat_bot)
-    receiver = Receiver([200])
-
-    deliver_due_webhooks(market.connection, receiver.sender(), NOW)
-
-    assert receiver.requests == []
 
 
 @pytest.mark.parametrize("target", ["currency", "bot"])

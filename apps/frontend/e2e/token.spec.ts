@@ -43,6 +43,9 @@ for (const theme of ["light", "dark"] as const) {
     await openPage(page, "/owner");
     await expect(regenerate(page)).toHaveClass(/button--danger/);
     await regenerate(page).click();
+    await expect(
+      page.getByRole("button", { name: "Keep current token" }),
+    ).toBeVisible();
 
     await expectWcagCompliance(page);
   });

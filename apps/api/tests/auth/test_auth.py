@@ -143,6 +143,7 @@ def test_me_lists_owned_live_bots_with_their_live_currencies(
     empty_bot = create_bot(connection)
     connection.execute("UPDATE bots SET removed_at = %s WHERE id = %s", (NOW, create_bot(connection)))
     create_botless_currency(connection, "PBL", 100_000)
+    create_bot(connection, USER_ID)
     log_in(client, connection, OWNER_ID)
 
     bots = client.get("/me").json()["ownedBots"]

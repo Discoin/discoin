@@ -77,13 +77,14 @@ test("flipping Active back leaves nothing to review", async ({ page }) => {
   ).toBeDisabled();
 });
 
-test("an inactive currency leaves the table and ticker and its page is missing", async ({
+test("an inactive currency leaves the table and its page is missing", async ({
   page,
 }) => {
   await deactivateOats(page);
   await goTo(page, "/");
 
-  const table = page.locator(".currency-table");
+  const table = page.getByRole("table", { name: "Currencies" });
+  await expect(table.getByText("TKT", { exact: true })).toBeVisible();
   await expect(table.getByText("OAT", { exact: true })).toHaveCount(0);
   await expect(
     page.getByRole("table", { name: "Recent transactions" }),
@@ -156,6 +157,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: theme });
     await deactivateOats(page);
     await goTo(page, "/currency/OAT");
+    await expect(page.getByText("No currency called OAT")).toBeVisible();
 
     await expectWcagCompliance(page);
   });

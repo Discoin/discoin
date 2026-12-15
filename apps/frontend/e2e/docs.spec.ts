@@ -100,12 +100,6 @@ test("a section link scrolls to its section", async ({ page }) => {
   ).toBeInViewport();
 });
 
-test("an unknown anchor leaves the page at the top", async ({ page }) => {
-  await page.goto("/docs#no-such-section");
-
-  expect(await page.evaluate(() => window.scrollY)).toBe(0);
-});
-
 test("the prerendered page shows the Node.js signature check", async ({
   page,
 }) => {

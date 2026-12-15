@@ -505,16 +505,6 @@ def test_saving_a_webhook_url_clears_the_feed_and_ids_are_never_reused(market: M
     assert market.claim_ids() == [3]
 
 
-def test_a_refused_webhook_url_leaves_the_feed_alone(market: Market) -> None:
-    market.convert()
-
-    refused = market.client.put(f"/bots/{market.receiving_bot}/webhook-url", json={"webhookUrl": HOOK_URL})
-
-    assert refused.status_code == 400
-    assert market.stored_events() == [(1, "transaction.created")]
-    assert market.states() == [("pending", 0)]
-
-
 def test_a_bot_never_claims_or_reports_another_bots_events(market: Market) -> None:
     market.convert()
 

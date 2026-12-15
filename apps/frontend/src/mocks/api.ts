@@ -82,6 +82,7 @@ import { mockViewerId } from "./viewer.js";
 
 const LATENCY_MS = 300;
 const DAY_MS = 86_400_000;
+const RESERVE_POINT_STEP_MS = 60_000;
 const DISCORD_ID_PATTERN = /^\d{17,20}$/;
 const ABBREVIATION_PATTERN = /^[A-Z]{3,4}$/;
 const SECRET_PREFIX = "whsec_";
@@ -709,9 +710,13 @@ export function createMockApi(): DiscoinApi {
 
   function setReserve(currencyId: string, reserve: number): void {
     replaceCurrency(withReserve(currency(currencyId), reserve));
+    const history = lookup(state.histories, currencyId, "currency");
+    // The sample history ends on a fixed date, so a new point follows it, not the wall clock.
+    const at =
+      Date.parse(history[history.length - 1].at) + RESERVE_POINT_STEP_MS;
     state.histories[currencyId] = [
-      ...lookup(state.histories, currencyId, "currency"),
-      { at: new Date().toISOString(), reserve },
+      ...history,
+      { at: new Date(at).toISOString(), reserve },
     ];
   }
 

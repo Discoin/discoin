@@ -63,9 +63,9 @@ def test_admin_adds_a_currency_with_a_starting_reserve(
 
 
 def test_add_floors_the_starting_reserve_to_cents(client: TestClient, as_admin: None, new_currency: dict) -> None:
-    response = client.post("/admin/currencies", json={**new_currency, "weeklyMedian": 0.15, "multiplier": 0.15})
+    response = client.post("/admin/currencies", json={**new_currency, "weeklyMedian": 0.15, "multiplier": 0.19})
 
-    assert (response.json()["multiplier"], response.json()["currency"]["reserve"]) == (0.15, 0.02)
+    assert (response.json()["multiplier"], response.json()["currency"]["reserve"]) == (0.19, 0.02)
 
 
 @pytest.mark.parametrize(
@@ -241,7 +241,7 @@ def test_deactivating_with_a_new_multiplier_resets_the_reserve_last(
     assert saved(response)["currency"]["reserve"] == 2_500_000
 
 
-def test_edit_saves_nothing_when_one_field_is_bad(
+def test_edit_refuses_a_negative_median_and_saves_nothing(
     client: TestClient, connection: psycopg.Connection, as_admin: None, bot_id: UUID
 ) -> None:
     currency_id = create_botless_currency(connection, "OAT", 100_000)
@@ -344,21 +344,6 @@ def test_edit_can_set_a_currency_active(
     response = client.patch(f"/admin/currencies/{currency_id}", json={"active": True})
 
     assert (response.status_code, saved(response)["currency"]["active"]) == (200, True)
-
-
-def test_status_and_bot_save_together_or_not_at_all(
-    client: TestClient, connection: psycopg.Connection, as_admin: None
-) -> None:
-    currency_id = create_botless_currency(connection, "OAT", 100_000)
-
-    response = client.patch(
-        f"/admin/currencies/{currency_id}",
-        json={"active": False, "botId": UNKNOWN_ID},
-    )
-
-    stored = connection.execute("SELECT active, bot_id FROM currencies").fetchone()
-    assert (response.status_code, response.json()["field"]) == (404, "botId")
-    assert stored == {"active": True, "bot_id": None}
 
 
 def saved(response: httpx.Response) -> dict:

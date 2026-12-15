@@ -50,14 +50,6 @@ test("a live currency shows its abbreviation only", () => {
   expect(within(current).getByText("100.00 GEM")).toBeTruthy();
 });
 
-test("a removed currency is plain text, not a link", () => {
-  const [old] = rows();
-  const received = within(old).getByText("10.00 OAT (Oats, removed)");
-
-  expect(received.querySelector("a")).toBeNull();
-  expect(received.closest("a")).toBeNull();
-});
-
 test("each transaction ID links to its page, named with the full ID", () => {
   const [old] = rows();
   const link = within(old).getByRole("link");

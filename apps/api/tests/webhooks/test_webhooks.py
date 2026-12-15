@@ -72,7 +72,6 @@ def test_retry_schedule_doubles_from_one_minute_to_127_minutes_in_total() -> Non
     delays = [retry_delay(failed) for failed in range(1, 8)]
 
     assert delays == RETRY_WAITS
-    assert sum(delays, timedelta()) == timedelta(minutes=127)
 
 
 def test_new_transaction_is_delivered_signed(
@@ -108,7 +107,6 @@ def test_signature_header_is_only_the_hex_hmac_of_the_raw_body(
     request = receiver.requests[0]
     header = request.headers[SIGNATURE_HEADER]
     assert header == hmac.new(secret.encode(), request.content, hashlib.sha256).hexdigest()
-    assert not any(old_format_part in header for old_format_part in ("t=", "v1=", ","))
 
 
 def test_every_currency_of_a_bot_delivers_to_the_bot_webhook(

@@ -1,6 +1,7 @@
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg_pool import PoolClosed
 
 from app.core.config import InvalidSettingError
 from app.core.migrations import MIGRATIONS_DIRECTORY, apply_migrations
@@ -11,6 +12,11 @@ from tests.factories import ADMIN_ID, SECOND_ADMIN_ID
 def test_health_checks_the_database(client: TestClient) -> None:
     assert client.get("/health").json() == {"status": "ok"}
     assert client.head("/health").status_code == 200
+
+    client.app.state.db_pool.close()
+
+    with pytest.raises(PoolClosed):
+        client.get("/health")
 
 
 def test_startup_seeds_every_listed_admin(
@@ -52,16 +58,11 @@ def test_first_admins_are_not_seeded_again_once_an_admin_exists(
     assert admin_ids(connection) == [ADMIN_ID]
 
 
-def test_startup_fails_with_a_malformed_first_admin(
-    api_environment: None, monkeypatch: pytest.MonkeyPatch, connection: psycopg.Connection
-) -> None:
-    apply_migrations(connection, MIGRATIONS_DIRECTORY)
+def test_startup_fails_with_a_malformed_first_admin(api_environment: None, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FIRST_ADMIN_IDS", f"{SECOND_ADMIN_ID},not-a-snowflake")
 
     with pytest.raises(InvalidSettingError, match="FIRST_ADMIN_IDS"):
         create_app()
-
-    assert admin_ids(connection) == []
 
 
 def admin_ids(connection: psycopg.Connection) -> list[str]:

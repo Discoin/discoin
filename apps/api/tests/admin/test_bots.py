@@ -20,6 +20,7 @@ from tests.factories import (
     create_botless_currency,
     create_currency,
     log_in,
+    remove_currency,
 )
 from tests.factories import create_transaction as insert_transaction
 from tests.webhooks.receiver import connect_webhook
@@ -108,7 +109,11 @@ def test_a_live_bot_discord_id_is_taken(
 def test_bot_list_counts_live_currencies(client: TestClient, connection: psycopg.Connection, as_admin: None) -> None:
     oats = create_currency(connection, "OAT", 100_000)
     gems = create_botless_currency(connection, "GEM", 100_000)
-    connection.execute("UPDATE currencies SET bot_id = %s WHERE id = %s", (bot_of(connection, oats), gems))
+    removed = create_botless_currency(connection, "PBL", 100_000)
+    connection.execute(
+        "UPDATE currencies SET bot_id = %s WHERE id = ANY(%s)", (bot_of(connection, oats), [gems, removed])
+    )
+    remove_currency(connection, removed)
 
     listed = client.get("/admin/bots").json()
 
@@ -175,8 +180,9 @@ def test_same_owner_keeps_the_token(client: TestClient, connection: psycopg.Conn
     bot_id = create_bot(connection)
     issue_api_token(connection, bot_id)
 
-    client.patch(f"/admin/bots/{bot_id}", json={"ownerId": OWNER_ID, "name": "Same owner"})
+    response = client.patch(f"/admin/bots/{bot_id}", json={"ownerId": OWNER_ID, "name": "Same owner"})
 
+    assert (response.status_code, response.json()["name"]) == (200, "Same owner")
     assert stored_bot(connection, bot_id)["api_token_hash"] is not None
 
 

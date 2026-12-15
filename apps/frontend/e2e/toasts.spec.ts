@@ -44,15 +44,14 @@ test("a toast shows in the status region, never takes focus and closes on its 24
   page,
 }) => {
   await showWebhookToast(page);
+  const webhookUrl = page.getByLabel("Receipt webhook URL");
+  await webhookUrl.focus();
   const shown = toast(page, "Webhook saved.");
   const close = shown.getByRole("button", { name: "Close notification" });
 
   await expect(toastRegion(page)).toHaveAttribute("role", "status");
   await expect(shown).toBeVisible();
-  const focusInToast = await page.evaluate(
-    () => document.activeElement?.closest(".toaster") !== null,
-  );
-  expect(focusInToast).toBe(false);
+  await expect(webhookUrl).toBeFocused();
   const box = await close.boundingBox();
   if (box === null) throw new Error("The close button isn't rendered");
 

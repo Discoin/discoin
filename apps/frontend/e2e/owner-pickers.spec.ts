@@ -214,8 +214,10 @@ for (const theme of ["light", "dark"] as const) {
 test("each option is at least 24 by 24 px", async ({ page }) => {
   await openPage(page, "/owner");
   await picker(page, "Currency").click();
+  const options = page.getByRole("option");
+  await expect(options).toHaveCount(2);
 
-  for (const option of await page.getByRole("option").all()) {
+  for (const option of await options.all()) {
     const box = await boxOf(option);
     expect(box.width).toBeGreaterThanOrEqual(24);
     expect(box.height).toBeGreaterThanOrEqual(24);

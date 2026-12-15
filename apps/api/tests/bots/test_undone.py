@@ -355,8 +355,11 @@ def test_a_delivered_or_handled_event_does_not_hide_the_item(
         delivered = [request.read() for request in receiver.requests]
     else:
         delivered = client.post("/events/claim", headers=exchange.receiver).json()["events"]
-        for event in delivered:
-            client.post(f"/events/{event['id']}/result", headers=exchange.receiver, json={"handled": True})
+        reported = [
+            client.post(f"/events/{event['id']}/result", headers=exchange.receiver, json={"handled": True}).status_code
+            for event in delivered
+        ]
+        assert reported == [204, 204]
 
     assert len(delivered) == 2
     assert exchange.undone_ids(exchange.receiver) == [created]

@@ -87,6 +87,7 @@ for (const theme of THEMES) {
     await page.emulateMedia({ colorScheme: theme });
     await openPage(page, "/admin");
     await logOut(page);
+    await expect(page.getByText("Log in to see this page")).toBeVisible();
 
     await expectWcagCompliance(page);
   });
@@ -172,6 +173,7 @@ for (const theme of THEMES) {
     await page.emulateMedia({ colorScheme: theme });
     await openPage(page, "/");
     await accountButton(page).click();
+    await expect(page.getByRole("button", { name: "Log out" })).toBeVisible();
 
     await expectWcagCompliance(page);
   });
