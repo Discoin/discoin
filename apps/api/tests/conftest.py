@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 from psycopg.rows import DictRow, dict_row
+from redis import Redis
 
 from app.core.config import require_environment_variable
 from app.core.database import current_time
@@ -27,6 +28,18 @@ def server_database_url() -> str:
     return require_environment_variable("DATABASE_URL")
 
 
+@pytest.fixture(scope="session")
+def redis_url() -> str:
+    return require_environment_variable("REDIS_URL")
+
+
+@pytest.fixture
+def redis(redis_url: str) -> Iterator[Redis]:
+    with Redis.from_url(redis_url) as client:
+        client.flushdb()
+        yield client
+
+
 @pytest.fixture
 def database_url(server_database_url: str) -> Iterator[str]:
     schema_name = f"test_{uuid4().hex}"
@@ -44,8 +57,9 @@ def connection(database_url: str) -> Iterator[psycopg.Connection[DictRow]]:
 
 
 @pytest.fixture
-def api_environment(monkeypatch: pytest.MonkeyPatch, database_url: str) -> None:
+def api_environment(monkeypatch: pytest.MonkeyPatch, database_url: str, redis_url: str, redis: Redis) -> None:
     monkeypatch.setenv("DATABASE_URL", database_url)
+    monkeypatch.setenv("REDIS_URL", redis_url)
     monkeypatch.setenv("FIRST_ADMIN_IDS", ADMIN_ID)
     monkeypatch.setenv("DISCORD_CLIENT_ID", "discord-client")
     monkeypatch.setenv("DISCORD_CLIENT_SECRET", "discord-secret")

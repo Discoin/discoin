@@ -7,6 +7,7 @@ import psycopg
 import pytest
 from cryptography.exceptions import InvalidTag
 from fastapi.testclient import TestClient
+from redis import Redis
 
 from app.bots.tokens import issue_api_token
 from app.core.logs import JsonFormatter
@@ -30,6 +31,7 @@ from tests.factories import (
 from tests.webhooks.receiver import connect_unreadable_webhook
 
 BOX = SecretBox.from_base64(WEBHOOK_SECRET_KEY)
+ONE_DAY_SECONDS = 86_400
 
 
 def test_secret_box_round_trips_and_binds_to_its_context() -> None:
@@ -83,8 +85,8 @@ def test_session_writes_must_come_from_the_dashboard(
     assert connection.execute("SELECT count(*) AS sessions FROM sessions").fetchone()["sessions"] == 1
 
 
-def test_rate_limit_answers_429_with_retry_after(client: TestClient) -> None:
-    client.app.state.address_limiter = RateLimiter(limit=2, window_seconds=60)
+def test_rate_limit_answers_429_with_retry_after(client: TestClient, redis: Redis) -> None:
+    client.app.state.address_limiter = address_limiter(redis, 2)
 
     statuses = [client.get("/currencies").status_code for _ in range(3)]
     limited = client.get("/currencies")
@@ -96,8 +98,8 @@ def test_rate_limit_answers_429_with_retry_after(client: TestClient) -> None:
 
 
 @pytest.mark.parametrize("prefix", ["", "/api"])
-def test_health_is_never_rate_limited_and_other_paths_are(client: TestClient, prefix: str) -> None:
-    client.app.state.address_limiter = RateLimiter(limit=1, window_seconds=60)
+def test_health_is_never_rate_limited_and_other_paths_are(client: TestClient, redis: Redis, prefix: str) -> None:
+    client.app.state.address_limiter = address_limiter(redis, 1)
     proxied = TestClient(client.app, root_path=prefix)
 
     health = [proxied.get(f"{prefix}/health").status_code for _ in range(3)]
@@ -107,12 +109,23 @@ def test_health_is_never_rate_limited_and_other_paths_are(client: TestClient, pr
     assert currencies == [200, 429]
 
 
-def test_rate_limit_counts_each_credential_separately() -> None:
-    limiter = RateLimiter(limit=1, window_seconds=60)
+def test_rate_limit_counts_each_credential_separately(redis: Redis) -> None:
+    limiter = address_limiter(redis, 1)
 
     assert limiter.admit("bot-a")
     assert not limiter.admit("bot-a")
     assert limiter.admit("bot-b")
+
+
+def test_rate_limit_counts_survive_an_api_restart(api_environment: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.main.ADDRESS_REQUESTS_PER_MINUTE", 1)
+    monkeypatch.setattr("app.main.RATE_WINDOW_SECONDS", ONE_DAY_SECONDS)
+
+    with TestClient(create_app()) as before_restart:
+        assert before_restart.get("/currencies").status_code == 200
+
+    with TestClient(create_app()) as after_restart:
+        assert after_restart.get("/currencies").status_code == 429
 
 
 def test_transaction_lists_page_with_a_cursor(client: TestClient, connection: psycopg.Connection) -> None:
@@ -159,8 +172,8 @@ def test_logs_are_json_with_extra_fields() -> None:
     assert (entry["logger"], entry["message"], entry["status"]) == ("discoin.http", "request", 200)
 
 
-def test_made_up_credentials_do_not_escape_the_address_limit(client: TestClient) -> None:
-    client.app.state.address_limiter = RateLimiter(limit=3, window_seconds=60)
+def test_made_up_credentials_do_not_escape_the_address_limit(client: TestClient, redis: Redis) -> None:
+    client.app.state.address_limiter = address_limiter(redis, 3)
 
     statuses = [
         client.get("/currencies", headers={"Authorization": f"Bearer made-up-{attempt}"}).status_code
@@ -170,15 +183,15 @@ def test_made_up_credentials_do_not_escape_the_address_limit(client: TestClient)
     assert statuses == [200, 200, 200, 429]
 
 
-def test_session_has_its_own_limit(client: TestClient, connection: psycopg.Connection) -> None:
-    client.app.state.session_limiter = RateLimiter(limit=1, window_seconds=60)
+def test_session_has_its_own_limit(client: TestClient, connection: psycopg.Connection, redis: Redis) -> None:
+    client.app.state.session_limiter = session_limiter(redis, 1)
     log_in(client, connection, USER_ID)
 
     assert [client.get("/me").status_code for _ in range(2)] == [200, 429]
 
 
-def test_bot_token_has_no_limit_of_its_own(client: TestClient, connection: psycopg.Connection) -> None:
-    client.app.state.session_limiter = RateLimiter(limit=1, window_seconds=60)
+def test_bot_token_has_no_limit_of_its_own(client: TestClient, connection: psycopg.Connection, redis: Redis) -> None:
+    client.app.state.session_limiter = session_limiter(redis, 1)
     token = issue_api_token(connection, create_bot(connection))
 
     statuses = [
@@ -266,3 +279,11 @@ def test_the_schema_behind_the_dashboard_proxy_loads_under_its_prefix(client: Te
 
     assert schema["servers"] == [{"url": prefix}]
     assert "/currencies" in schema["paths"]
+
+
+def address_limiter(redis: Redis, limit: int) -> RateLimiter:
+    return RateLimiter(redis, "address", limit, ONE_DAY_SECONDS)
+
+
+def session_limiter(redis: Redis, limit: int) -> RateLimiter:
+    return RateLimiter(redis, "session", limit, ONE_DAY_SECONDS)

@@ -9,6 +9,8 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
+from redis import Redis
+from starlette.concurrency import run_in_threadpool
 
 from app.admin import routes as admin_routes
 from app.admin.first_admin import seed_first_admins
@@ -62,6 +64,7 @@ request_logger = logging.getLogger("discoin.http")
 def create_app() -> FastAPI:
     configure_logging()
     settings = Settings.from_environment()
+    redis = Redis.from_url(settings.redis_url)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -84,12 +87,13 @@ def create_app() -> FastAPI:
                 yield
             finally:
                 pool.close()
+                redis.close()
 
     app = FastAPI(title="Discoin API", version="1.0.0", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.settings = settings
     app.state.secret_box = SecretBox.from_base64(settings.webhook_secret_key)
-    app.state.session_limiter = RateLimiter(SESSION_REQUESTS_PER_MINUTE, RATE_WINDOW_SECONDS)
-    app.state.address_limiter = RateLimiter(ADDRESS_REQUESTS_PER_MINUTE, RATE_WINDOW_SECONDS)
+    app.state.session_limiter = RateLimiter(redis, "session", SESSION_REQUESTS_PER_MINUTE, RATE_WINDOW_SECONDS)
+    app.state.address_limiter = RateLimiter(redis, "address", ADDRESS_REQUESTS_PER_MINUTE, RATE_WINDOW_SECONDS)
     install_error_handlers(app)
     install_routes(app)
     install_openapi(app)
@@ -129,7 +133,7 @@ def install_middleware(app: FastAPI, settings: Settings) -> None:
 
     @app.middleware("http")
     async def limit_rate(request: Request, call_next: NextHandler) -> Response:
-        if route_path(request) in UNLIMITED_PATHS or within_rate_limits(request):
+        if route_path(request) in UNLIMITED_PATHS or await run_in_threadpool(within_rate_limits, request):
             return await call_next(request)
 
         response = error_response(429, "Too many requests. Wait a minute and try again.", None)
