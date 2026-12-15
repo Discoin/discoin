@@ -29,8 +29,11 @@ EVERY_KIND_IN_THE_FEED = [
 ONLY_THE_FOURTH_IS_A_TEST = [False, False, False, True, False, False]
 EVERY_KIND_AS_DELIVERIES = ["created", "created", "resend", "cancelled", "reversed"]
 ONE_SECOND = timedelta(seconds=1)
+A_DAY = timedelta(hours=24)
 LONGEST_WAIT = LEASE + retry_delay(LAST_TRY)
 ABOVE_BIGINT = 2**63
+NINETEEN_DIGIT_ONE = "0" * 18 + "1"
+ARABIC_INDIC_ONE = "١"
 
 Headers = dict[str, str]
 
@@ -249,7 +252,20 @@ def test_limit_caps_the_claim_at_the_oldest_due_events(market: Market) -> None:
     assert market.claim_ids(limit=100) == [3]
 
 
-@pytest.mark.parametrize("value", ["0", "101", "abc", "-1", "1.5"])
+def test_a_claim_without_a_limit_takes_100_events(market: Market) -> None:
+    market.connection.execute(
+        """
+        INSERT INTO bot_events (bot_id, id, event, payload, created_at, next_attempt_at)
+        SELECT %(bot)s, n, 'transaction.created', '{"event": "transaction.created"}', %(now)s, %(now)s
+        FROM generate_series(1, 101) AS n
+        """,
+        {"bot": market.receiving_bot, "now": NOW},
+    )
+
+    assert market.claim_ids() == list(range(1, 101))
+
+
+@pytest.mark.parametrize("value", ["0", "101", "abc", "-1", "1.5", NINETEEN_DIGIT_ONE, ARABIC_INDIC_ONE])
 def test_a_bad_limit_is_a_422_on_limit(market: Market, value: str) -> None:
     market.convert()
 
@@ -572,8 +588,8 @@ def test_purge_removes_only_events_older_than_24_hours(market: Market) -> None:
         market.convert()
 
     age = "UPDATE bot_events SET created_at = %s WHERE id = %s"
-    market.connection.execute(age, (NOW - RETENTION - ONE_SECOND, 1))
-    market.connection.execute(age, (NOW - RETENTION, 2))
+    market.connection.execute(age, (NOW - A_DAY - ONE_SECOND, 1))
+    market.connection.execute(age, (NOW - A_DAY, 2))
 
     purge_expired_events(market.connection, NOW)
 

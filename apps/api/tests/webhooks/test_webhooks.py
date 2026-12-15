@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import threading
 from collections.abc import Callable
 from datetime import timedelta
 from uuid import UUID
@@ -12,7 +13,9 @@ from fastapi.testclient import TestClient
 
 from app.bots.tokens import issue_api_token
 from app.owners.routes import webhook_sender
-from app.webhooks.delivery import SIGNATURE_HEADER, WebhookSender, deliver_due_webhooks, retry_delay
+from app.webhooks import worker
+from app.webhooks.delivery import WebhookSender, deliver_due_webhooks, retry_delay
+from app.webhooks.public_transport import PublicAddressTransport
 from tests.factories import (
     ADMIN_ID,
     NOW,
@@ -28,6 +31,7 @@ from tests.webhooks.receiver import BOX, HOOK_URL, Receiver, connect_webhook
 
 NIL_UUID = "00000000-0000-0000-0000-000000000000"
 RETRY_WAITS = [timedelta(minutes=minutes) for minutes in (1, 2, 4, 8, 16, 32, 64)]
+PRODUCTION_CLIENT = (PublicAddressTransport, False, httpx.Timeout(10))
 
 
 def bot_token(connection: psycopg.Connection, currency_id: UUID) -> str:
@@ -53,7 +57,7 @@ def share_bot(connection: psycopg.Connection, currency_id: UUID, abbreviation: s
 
 def verified_body(request: httpx.Request, secret: str) -> dict:
     expected = hmac.new(secret.encode(), request.content, hashlib.sha256).hexdigest()
-    assert hmac.compare_digest(request.headers[SIGNATURE_HEADER], expected)
+    assert request.headers.get("Discoin-Signature") == expected
 
     return json.loads(request.content)
 
@@ -62,6 +66,10 @@ def delivery_states(connection: psycopg.Connection) -> list[dict]:
     return connection.execute(
         "SELECT event, state, attempt, last_status, next_attempt_at FROM webhook_deliveries ORDER BY id"
     ).fetchall()
+
+
+def client_settings(http: httpx.Client) -> tuple[type, bool, httpx.Timeout]:
+    return type(http._transport), http.follow_redirects, http.timeout
 
 
 def refuse_connection(request: httpx.Request) -> httpx.Response:
@@ -167,6 +175,36 @@ def test_delivery_makes_eight_attempts_on_the_schedule_then_stops_and_leaves_the
     assert len(receiver.requests) == 8
     assert (final["state"], final["attempt"]) == ("exhausted", 8)
     assert [transaction["id"] for transaction in pending.json()] == [created["id"]]
+
+
+def test_a_redirect_counts_as_a_failure(
+    client: TestClient, connection: psycopg.Connection, pair: tuple[UUID, UUID]
+) -> None:
+    rich, poor = pair
+    connect_webhook(connection, poor)
+    convert(client, connection, rich, poor)
+
+    deliver_due_webhooks(connection, Receiver([302]).sender(), NOW)
+
+    row = connection.execute("SELECT state, last_status, last_error FROM webhook_deliveries").fetchone()
+    assert row == {"state": "pending", "last_status": 302, "last_error": "HTTP 302"}
+
+
+def test_the_api_webhook_client_calls_only_public_addresses_and_follows_no_redirects(client: TestClient) -> None:
+    assert client_settings(client.app.state.webhook_sender.http) == PRODUCTION_CLIENT
+
+
+def test_the_worker_webhook_client_calls_only_public_addresses_and_follows_no_redirects(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clients: list[httpx.Client] = []
+    monkeypatch.setattr(worker, "WebhookSender", lambda http, box: clients.append(http))
+    stopped = threading.Event()
+    stopped.set()
+
+    worker.run(database_url, BOX, stopped)
+
+    assert [client_settings(http) for http in clients] == [PRODUCTION_CLIENT]
 
 
 def test_unreachable_receiver_counts_as_a_failure(

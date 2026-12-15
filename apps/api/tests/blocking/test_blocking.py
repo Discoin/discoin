@@ -22,6 +22,7 @@ from tests.webhooks.receiver import connect_webhook
 
 OTHER_OWNER_ID = "600000000000000006"
 OTHER_BOT_BLOCKED_ID = "900000000000000009"
+CURRENCY_BLOCKED_ID = "800000000000000008"
 
 
 class Market:
@@ -361,3 +362,61 @@ def test_admin_unblocks_everywhere(client: TestClient, connection: psycopg.Conne
 
     assert client.delete(f"/admin/blocks/{USER_ID}").status_code == 204
     assert client.get("/admin/blocks").json() == []
+
+
+def test_admin_block_list_shows_only_global_blocks(
+    client: TestClient, connection: psycopg.Connection, market: Market
+) -> None:
+    botless = create_botless_currency(connection, "TIN", 1_000_000)
+    connection.execute(
+        """
+        INSERT INTO blocks (user_id, bot_id, currency_id, reason, blocked_by, blocked_at)
+        VALUES (%s, NULL, NULL, 'Scam', %s, %s), (%s, %s, NULL, 'Spam', %s, %s), (%s, NULL, %s, 'Old', %s, %s)
+        """,
+        (
+            USER_ID,
+            ADMIN_ID,
+            NOW,
+            OTHER_BOT_BLOCKED_ID,
+            market.oat_bot,
+            OWNER_ID,
+            NOW,
+            CURRENCY_BLOCKED_ID,
+            botless,
+            OWNER_ID,
+            NOW,
+        ),
+    )
+    as_admin(client, connection)
+
+    listed = client.get("/admin/blocks").json()
+
+    assert listed == [{"userId": USER_ID, "reason": "Scam", "blockedAt": "2026-11-13T12:00:00Z", "level": "global"}]
+
+
+def test_admin_preview_lists_reversals_everywhere_without_saving(
+    client: TestClient, connection: psycopg.Connection, market: Market
+) -> None:
+    newer = market.convert(market.gems, market.pebbles, NOW - timedelta(hours=1))
+    older = market.convert(market.pebbles, market.oats, NOW - timedelta(hours=2))
+    market.convert(market.gems, market.oats, NOW - timedelta(days=2))
+    market.convert(market.gems, market.pebbles, NOW, user_id="800000000000000008")
+    as_admin(client, connection)
+
+    preview = client.post("/admin/blocks/preview", json=block_body(window="24h"))
+
+    assert [transaction["id"] for transaction in preview.json()] == [newer, older]
+    assert (market.status(newer), market.status(older)) == ("Completed", "Completed")
+    assert client.get("/admin/blocks").json() == []
+
+
+def test_a_30d_reversal_reaches_back_thirty_days(
+    client: TestClient, connection: psycopg.Connection, market: Market
+) -> None:
+    inside = market.convert(market.gems, market.oats, NOW - timedelta(days=29))
+    market.convert(market.gems, market.oats, NOW - timedelta(days=31))
+    as_admin(client, connection)
+
+    preview = client.post("/admin/blocks/preview", json=block_body(window="30d"))
+
+    assert [transaction["id"] for transaction in preview.json()] == [inside]

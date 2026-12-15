@@ -32,6 +32,9 @@ from tests.webhooks.receiver import connect_unreadable_webhook
 
 BOX = SecretBox.from_base64(WEBHOOK_SECRET_KEY)
 ONE_DAY_SECONDS = 86_400
+LOW_ID = "019a8000-0000-7000-8000-000000000001"
+MIDDLE_ID = "019a8000-0000-7000-8000-000000000002"
+HIGH_ID = "019a8000-0000-7000-8000-000000000003"
 
 
 def test_secret_box_round_trips_and_binds_to_its_context() -> None:
@@ -60,6 +63,14 @@ def test_webhook_transport_refuses_private_addresses(address: str) -> None:
 
     with httpx.Client(transport=transport) as http, pytest.raises(httpx.ConnectError, match="private address"):
         http.post("https://bot.example.com/hook")
+
+
+def test_webhook_transport_sends_to_public_addresses(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda transport, request: httpx.Response(204))
+    transport = PublicAddressTransport(resolver=lambda host: ["93.184.216.34", "2606:2800:220:1::"])
+
+    with httpx.Client(transport=transport) as http:
+        assert http.post("https://bot.example.com/hook").status_code == 204
 
 
 def test_cors_allows_only_the_dashboard(client: TestClient) -> None:
@@ -140,6 +151,21 @@ def test_transaction_lists_page_with_a_cursor(client: TestClient, connection: ps
 
     assert [row["id"] for row in first] == ids[:2]
     assert [row["id"] for row in second] == ids[2:4]
+
+
+def test_transactions_at_the_same_time_list_and_page_by_id(client: TestClient, connection: psycopg.Connection) -> None:
+    oats = create_currency(connection, "OAT", 100_000)
+    gems = create_currency(connection, "GEM", 100_000)
+
+    for tied_id in (MIDDLE_ID, HIGH_ID, LOW_ID):
+        created = create_transaction(connection, oats, gems, NOW)
+        connection.execute("UPDATE transactions SET id = %s WHERE id = %s", (tied_id, created))
+
+    listed = client.get("/transactions").json()
+    after_first = client.get("/transactions", params={"before": HIGH_ID}).json()
+
+    assert [row["id"] for row in listed] == [HIGH_ID, MIDDLE_ID, LOW_ID]
+    assert [row["id"] for row in after_first] == [MIDDLE_ID, LOW_ID]
 
 
 @pytest.mark.parametrize(

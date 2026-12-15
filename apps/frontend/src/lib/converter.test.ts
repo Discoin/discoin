@@ -58,7 +58,10 @@ describe("convert", () => {
   test("flags text that isn't a number on the side being edited", () => {
     const result = convert(input("send", "abc"));
 
-    expect(result.error?.side).toBe("send");
+    expect(result.error).toEqual({
+      side: "send",
+      message: "Enter a number, like 1000 or 12.50.",
+    });
     expect(result.receiveText).toBe("");
   });
 
@@ -75,14 +78,42 @@ describe("convert", () => {
   test("flags a payout the target reserve can't cover", () => {
     const result = convert(input("receive", "100000"));
 
-    expect(result.error?.side).toBe("receive");
+    expect(result.error).toEqual({
+      side: "receive",
+      message: "Enter less than 100,000.00 GEM, which is all Discoin holds.",
+    });
     expect(result.sendText).toBe("");
   });
 
   test("flags an amount above the sending limit", () => {
     const result = convert(input("send", "2000000000"));
 
-    expect(result.error?.message).toMatch(/at most/);
+    expect(result.error?.message).toBe(
+      "You can send at most 1,000,000,000.00 OAT at once.",
+    );
+  });
+
+  test("flags a payout that needs more than the sending limit", () => {
+    const result = convert(input("receive", "99999.99"));
+
+    expect(result.error).toEqual({
+      side: "receive",
+      message: "You can send at most 1,000,000,000.00 OAT at once.",
+    });
+  });
+
+  test("flags an amount of 0", () => {
+    expect(convert(input("send", "0")).error).toEqual({
+      side: "send",
+      message: "Enter an amount above 0.",
+    });
+  });
+
+  test("flags an amount too small to buy anything", () => {
+    expect(convert(input("send", "0.01")).error).toEqual({
+      side: "send",
+      message: "This amount is too small to buy any GEM.",
+    });
   });
 
   test("reports the rate this amount actually gets", () => {

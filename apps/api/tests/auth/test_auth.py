@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from datetime import timedelta
+from http.cookies import Morsel, SimpleCookie
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -47,6 +48,19 @@ def use_fake_discord(client: TestClient, handler: DiscordHandler) -> None:
     client.app.dependency_overrides[discord_oauth] = lambda: fake
 
 
+def sent_cookies(response: httpx.Response) -> SimpleCookie:
+    cookies = SimpleCookie()
+
+    for header in response.headers.get_list("set-cookie"):
+        cookies.load(header)
+
+    return cookies
+
+
+def cookie_attributes(cookie: Morsel) -> tuple[bool, bool, str, str]:
+    return cookie["httponly"], cookie["secure"], cookie["samesite"], cookie["max-age"]
+
+
 def start_login(client: TestClient) -> str:
     response = client.get("/auth/discord/login", follow_redirects=False)
     query = parse_qs(urlsplit(response.headers["location"]).query)
@@ -63,6 +77,26 @@ def test_login_redirects_to_discord_with_state(client: TestClient) -> None:
     assert response.status_code == 307
     assert response.headers["location"].startswith("https://discord.com/oauth2/authorize?")
     assert STATE_COOKIE in response.cookies
+
+
+def test_login_state_cookie_is_private_and_lasts_ten_minutes(client: TestClient) -> None:
+    response = client.get("/auth/discord/login", follow_redirects=False)
+
+    assert cookie_attributes(sent_cookies(response)[STATE_COOKIE]) == (True, True, "lax", "600")
+
+
+def test_session_cookie_is_private_and_lasts_thirty_days(client: TestClient) -> None:
+    response = log_in_through_discord(client, "/owner")
+
+    assert cookie_attributes(sent_cookies(response)[SESSION_COOKIE]) == (True, True, "lax", "2592000")
+
+
+def test_callback_clears_the_login_state_cookie(client: TestClient) -> None:
+    response = log_in_through_discord(client, "/owner")
+
+    state = sent_cookies(response).get(STATE_COOKIE)
+    assert state is not None
+    assert (state.value, state["max-age"]) == ("", "0")
 
 
 def test_callback_logs_the_user_in(client: TestClient, connection: psycopg.Connection) -> None:

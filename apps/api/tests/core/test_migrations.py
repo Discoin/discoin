@@ -1,3 +1,4 @@
+import hashlib
 import shutil
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -9,6 +10,23 @@ import pytest
 from psycopg.types.json import Jsonb
 
 from app.core.migrations import MIGRATIONS_DIRECTORY, MigrationError, apply_migrations
+
+MIGRATION_SHA256 = {
+    "0001_initial_schema.sql": "de0427bc92777a9f5175feb0253c7d14ccddc2a81c3a1000323e2f4c5c942639",
+    "0002_user_avatar.sql": "34526480eb415276a7e97980e2285ca93075ab9133926b7ff590ab5952bc9b0e",
+    "0003_currency_multiplier.sql": "21ac1244e9bdb8f6f6c08fccab220f0bd81f79666fdafd53f5fda4e6b88f6617",
+    "0004_bots.sql": "f2c3f3f8f6be219fba25e4d832bcb2e25c94bb8616d477b475bdcf29ed55d1f4",
+    "0005_bot_events.sql": "a8f42c7e785e149c416cc8702b6b7f429443ac19f7be134355aaf869ddba14f3",
+    "0006_undone_handled.sql": "fdcdf3a260354fcd01a7aa245de65eb7acc5dfdb8b03a74b84832341f3f42fdd",
+    "0007_webhook_tests.sql": "7375dea61532d6ce1fb4ee47d06e713f3f801b0430b4de83be43b8d26433cd97",
+    "0008_feed_event_results.sql": "ea53963fb6b48f23e43433721c0053a802bfe234c00a2a9674d2b6b63c0e84ae",
+}
+
+
+def test_applied_migration_files_are_never_edited() -> None:
+    hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in MIGRATIONS_DIRECTORY.glob("*.sql")}
+
+    assert hashes == MIGRATION_SHA256
 
 
 def write_migration(directory: Path, file_name: str, statements: str) -> None:

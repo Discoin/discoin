@@ -9,9 +9,12 @@ import {
   useAction,
 } from "./useAction.js";
 
-afterEach(cleanup);
-
 const onEscaped = vi.fn();
+
+afterEach(() => {
+  cleanup();
+  onEscaped.mockReset();
+});
 
 function SaveButton({ task }: { task: () => Promise<string> }) {
   const action = useAction();
@@ -56,6 +59,7 @@ test("an API refusal ends failed with the API's message", async () => {
 
   expect(await settledState()).toBe("failed");
   expect(screen.getByRole("status").textContent).toBe("That name is taken.");
+  expect(onEscaped).not.toHaveBeenCalled();
 });
 
 test("a request that got no answer ends failed and says it may not have gone through", async () => {
@@ -67,6 +71,7 @@ test("a request that got no answer ends failed and says it may not have gone thr
     "disabled",
     false,
   );
+  expect(onEscaped).not.toHaveBeenCalled();
 });
 
 test("an unexpected error ends failed, says so and still escapes", async () => {
