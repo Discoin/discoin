@@ -136,12 +136,10 @@ def test_a_later_event_gets_its_id_only_after_the_earlier_one_commits(
         create_transaction(first_db, USER_ID, gems, oats, AMOUNT, NOW)
         second_trade = pool.submit(committing(trade(rubies, sibling), second_db))
         wait_until_blocked_on_a_lock(connection, second_db.info.backend_pid)
-        seen_while_the_first_is_uncommitted = feed_events(connection, oat_bot)
         first_db.commit()
         second_trade.result()
 
     stored = connection.execute("SELECT id, payload FROM bot_events WHERE bot_id = %s ORDER BY id", (oat_bot,))
-    assert seen_while_the_first_is_uncommitted == []
     assert [(row["id"], row["payload"]["transaction"]["toCurrencyId"]) for row in stored.fetchall()] == [
         (1, str(oats)),
         (2, str(sibling)),

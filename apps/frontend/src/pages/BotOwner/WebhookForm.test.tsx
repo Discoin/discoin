@@ -13,7 +13,6 @@ import {
   createUnsavedChanges,
   UnsavedChangesContext,
 } from "./unsavedChanges.js";
-import { POLL_INTERVAL_MS, TEST_TIMEOUT_MS } from "./useWebhookTest.js";
 import { WebhookForm } from "./WebhookForm.jsx";
 
 const api = vi.hoisted(() => ({
@@ -24,7 +23,9 @@ const api = vi.hoisted(() => ({
 vi.mock("../../api/client.js", () => ({ api }));
 
 const HOOK = "https://harvest.example.com/hook";
-const POLLS_IN_A_TEST = TEST_TIMEOUT_MS / POLL_INTERVAL_MS;
+const POLL_INTERVAL_MS = 2_000;
+const TEST_TIMEOUT_MS = 60_000;
+const POLLS_IN_A_TEST = 30;
 const WAITING_FOR_THE_READ =
   "Test event added to your event feed. Waiting for your bot to read it.";
 const WAITING_FOR_THE_MARK =

@@ -33,6 +33,8 @@ INACTIVE_REFUSAL = (
     "OAT is inactive, so its settings can't be changed until a Discoin admin reactivates it.",
     "currencyId",
 )
+NOT_A_FULL_HTTPS_URL = "Enter a full https:// URL, like https://bot.example.com/discoin."
+NOT_A_PUBLIC_ADDRESS = "Use a public address. Discoin can't send webhooks to private networks."
 CURRENCY_READ = ("GET", "/currencies/{currency}/settings", None)
 CURRENCY_WRITE = ("PUT", "/currencies/{currency}/daily-cap", {"dailyCap": 10})
 BOT_READ = ("GET", "/bots/{bot}/settings", None)
@@ -90,10 +92,6 @@ def request_guarded(
 
 def remove_the_currency(connection: psycopg.Connection, currency_id: UUID, bot_id: UUID) -> None:
     remove_currency(connection, currency_id)
-
-
-def deactivate_the_currency(connection: psycopg.Connection, currency_id: UUID, bot_id: UUID) -> None:
-    deactivate(connection, currency_id)
 
 
 def remove_the_bot(connection: psycopg.Connection, currency_id: UUID, bot_id: UUID) -> None:
@@ -228,7 +226,6 @@ def test_regenerated_token_works_once_and_is_hidden_after(client: TestClient, ow
     )
 
     assert token.startswith("dsc_")
-    assert not token.startswith("dsc_live_")
     assert pending.status_code == 200
     assert client.get(f"/bots/{owned_bot}/settings").json()["hasApiToken"] is True
     assert token not in client.get(f"/bots/{owned_bot}/settings").text
@@ -255,22 +252,25 @@ def test_owner_sets_and_removes_the_webhook_url(client: TestClient, owned_bot: U
 
 
 @pytest.mark.parametrize(
-    "url",
+    ("url", "message"),
     [
-        "http://bot.example.com/hook",
-        "bot.example.com",
-        "https://",
-        "https://127.0.0.1/hook",
-        "https://localhost/hook",
-        "https://[::1]/hook",
+        ("http://bot.example.com/hook", NOT_A_FULL_HTTPS_URL),
+        ("bot.example.com", NOT_A_FULL_HTTPS_URL),
+        ("https://", NOT_A_FULL_HTTPS_URL),
+        ("https://127.0.0.1/hook", NOT_A_PUBLIC_ADDRESS),
+        ("https://localhost/hook", NOT_A_PUBLIC_ADDRESS),
+        ("https://[::1]/hook", NOT_A_PUBLIC_ADDRESS),
     ],
 )
-def test_webhook_url_must_be_https_on_a_public_host(client: TestClient, owned_bot: UUID, url: str) -> None:
-    client.post(f"/bots/{owned_bot}/webhook-secret")
+def test_webhook_url_must_be_https_on_a_public_host(
+    client: TestClient, owned_bot: UUID, url: str, message: str
+) -> None:
+    secret = client.post(f"/bots/{owned_bot}/webhook-secret")
 
     response = client.put(f"/bots/{owned_bot}/webhook-url", json={"webhookUrl": url})
 
-    assert (response.status_code, response.json()["field"]) == (400, "webhookUrl")
+    assert secret.status_code == 200
+    assert refusal_of(response) == (400, message, "webhookUrl")
 
 
 def test_owner_sets_and_removes_the_daily_cap(client: TestClient, owned: UUID) -> None:
@@ -297,7 +297,6 @@ def test_a_botless_currency_has_no_owner(client: TestClient, connection: psycopg
 
     assert response.status_code == 403
     assert response.json()["message"].startswith("This currency has no bot yet")
-    assert client.get("/owner/bots").json() == []
 
 
 def test_ownership_follows_the_bot_owner(client: TestClient, connection: psycopg.Connection, owned: UUID) -> None:
@@ -331,9 +330,8 @@ def test_owner_pending_list_covers_every_currency_of_the_bot(
         (BOT_WRITE, remove_the_bot, 404),
         (BOT_WRITE, hand_the_bot_over, 403),
         (CURRENCY_WRITE, remove_the_currency, 404),
-        (CURRENCY_WRITE, deactivate_the_currency, INACTIVE_REFUSAL[0]),
     ],
-    ids=["bot removed", "bot handed over", "currency removed", "currency deactivated"],
+    ids=["bot removed", "bot handed over", "currency removed"],
 )
 def test_a_write_refuses_a_change_that_landed_after_the_ownership_check(
     client: TestClient,

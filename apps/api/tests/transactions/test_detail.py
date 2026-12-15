@@ -495,6 +495,18 @@ def test_a_removed_blocking_bot_is_marked_and_its_reason_is_for_nobody(
     assert body["cause"] == bot_cause(connection, scene.oat_bot, removed=True)
 
 
+def test_the_trader_who_owned_the_removed_blocking_bot_no_longer_reads_its_reason(
+    client: TestClient, connection: psycopg.Connection, scene: Scene
+) -> None:
+    transaction_id = scene.undone_by_scope("bot")
+    scene.traded_by(transaction_id, RECEIVING_OWNER_ID)
+    scene.remove_bot(scene.oat_bot)
+
+    body = view_as(client, connection, RECEIVING_OWNER_ID, transaction_id)
+
+    assert body["cause"] == bot_cause(connection, scene.oat_bot, removed=True)
+
+
 def test_a_cancel_without_a_block_says_so(client: TestClient, connection: psycopg.Connection, scene: Scene) -> None:
     body = view_as(client, connection, ADMIN_ID, scene.trade("Cancelled"))
 

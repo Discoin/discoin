@@ -39,9 +39,11 @@ test.describe("on a desktop with a mouse", () => {
     expect(await widthOf(toggle)).toBeGreaterThanOrEqual(MIN_TARGET_PX);
 
     await page.keyboard.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
     await expect(track).toHaveCSS("animation-play-state", "paused");
 
     await page.keyboard.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
     await expect(track).toHaveCSS("animation-play-state", "running");
   });
 

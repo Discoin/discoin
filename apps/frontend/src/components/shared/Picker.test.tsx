@@ -154,6 +154,13 @@ test.each([
     pauses: true,
   },
   {
+    name: "a letter typed after a pause starts a new search",
+    props: {},
+    typed: ["c", "a"],
+    active: ["Cherry", "Apple"],
+    pauses: true,
+  },
+  {
     name: "a longer search stays on the active option while it still matches",
     props: CRABS,
     typed: ["c", "r", "a", "n"],

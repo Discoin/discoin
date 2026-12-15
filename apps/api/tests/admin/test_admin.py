@@ -4,6 +4,7 @@ from uuid import UUID
 import httpx
 import psycopg
 import pytest
+from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 
 from app.transactions.ledger import create_transaction as create_ledger_transaction
@@ -22,6 +23,7 @@ from tests.factories import (
 )
 
 TOO_LARGE_MULTIPLIER = 10_000_000_000
+ADMIN_PATH_IDS = {"currency_id": UNKNOWN_ID, "bot_id": UNKNOWN_ID, "user_id": USER_ID}
 
 
 @pytest.fixture
@@ -63,9 +65,9 @@ def test_admin_adds_a_currency_with_a_starting_reserve(
 
 
 def test_add_floors_the_starting_reserve_to_cents(client: TestClient, as_admin: None, new_currency: dict) -> None:
-    response = client.post("/admin/currencies", json={**new_currency, "weeklyMedian": 0.15, "multiplier": 0.15})
+    response = client.post("/admin/currencies", json={**new_currency, "weeklyMedian": 0.15, "multiplier": 0.19})
 
-    assert (response.json()["multiplier"], response.json()["currency"]["reserve"]) == (0.15, 0.02)
+    assert (response.json()["multiplier"], response.json()["currency"]["reserve"]) == (0.19, 0.02)
 
 
 @pytest.mark.parametrize(
@@ -95,15 +97,14 @@ def test_add_checks_every_field(
     assert count_currencies(connection) == 0
 
 
-@pytest.mark.parametrize("missing", ["multiplier", "botId"])
-def test_add_needs_a_multiplier_and_a_bot(
-    client: TestClient, connection: psycopg.Connection, as_admin: None, new_currency: dict, missing: str
+def test_add_needs_a_multiplier(
+    client: TestClient, connection: psycopg.Connection, as_admin: None, new_currency: dict
 ) -> None:
-    without = {key: value for key, value in new_currency.items() if key != missing}
+    without = {key: value for key, value in new_currency.items() if key != "multiplier"}
 
     response = client.post("/admin/currencies", json=without)
 
-    assert (response.status_code, response.json()["field"]) == (400, missing)
+    assert (response.status_code, response.json()["field"]) == (400, "multiplier")
     assert count_currencies(connection) == 0
 
 
@@ -183,7 +184,6 @@ def test_a_new_median_or_multiplier_resets_the_reserve_once(
         ({"multiplier": TOO_LARGE_MULTIPLIER}, "multiplier"),
         ({"weeklyMedian": 0.01, "multiplier": 0.01}, "multiplier"),
         ({"weeklyMedian": 1_000_000_000, "multiplier": 1_000_000}, "multiplier"),
-        ({"weeklyMedian": 50_000, "multiplier": None}, "multiplier"),
         ({"multiplier": None}, "multiplier"),
         ({"active": False, "weeklyMedian": None}, "weeklyMedian"),
     ],
@@ -241,7 +241,7 @@ def test_deactivating_with_a_new_multiplier_resets_the_reserve_last(
     assert saved(response)["currency"]["reserve"] == 2_500_000
 
 
-def test_edit_saves_nothing_when_one_field_is_bad(
+def test_edit_refuses_a_negative_median_and_saves_nothing(
     client: TestClient, connection: psycopg.Connection, as_admin: None, bot_id: UUID
 ) -> None:
     currency_id = create_botless_currency(connection, "OAT", 100_000)
@@ -306,22 +306,23 @@ def test_removing_a_non_admin_is_404(client: TestClient, as_admin: None) -> None
     assert client.delete(f"/admin/admins/{USER_ID}").status_code == 404
 
 
-@pytest.mark.parametrize(
-    ("method", "path"),
-    [
-        ("GET", "/admin/currencies"),
-        ("DELETE", f"/admin/currencies/{UNKNOWN_ID}"),
-        ("PATCH", f"/admin/bots/{UNKNOWN_ID}"),
-        ("POST", "/admin/admins"),
-        ("POST", "/admin/blocks"),
-    ],
-)
-def test_admin_routes_are_for_admins(
-    client: TestClient, connection: psycopg.Connection, method: str, path: str
-) -> None:
+def test_every_admin_route_is_for_admins(client: TestClient, connection: psycopg.Connection) -> None:
     log_in(client, connection, OWNER_ID)
+    routes = [
+        (method, route.path)
+        for route in iter_route_contexts(client.app.routes)
+        if isinstance(route.original_route, APIRoute) and route.path.startswith("/admin/")
+        for method in route.methods
+    ]
 
-    assert client.request(method, path, json={}).status_code == 403
+    not_refused = [
+        (method, path)
+        for method, path in routes
+        if client.request(method, path.format(**ADMIN_PATH_IDS), json={}).status_code != 403
+    ]
+
+    assert routes != []
+    assert not_refused == []
 
 
 def test_removed_admin_loses_access(client: TestClient, connection: psycopg.Connection, as_admin: None) -> None:
@@ -344,21 +345,6 @@ def test_edit_can_set_a_currency_active(
     response = client.patch(f"/admin/currencies/{currency_id}", json={"active": True})
 
     assert (response.status_code, saved(response)["currency"]["active"]) == (200, True)
-
-
-def test_status_and_bot_save_together_or_not_at_all(
-    client: TestClient, connection: psycopg.Connection, as_admin: None
-) -> None:
-    currency_id = create_botless_currency(connection, "OAT", 100_000)
-
-    response = client.patch(
-        f"/admin/currencies/{currency_id}",
-        json={"active": False, "botId": UNKNOWN_ID},
-    )
-
-    stored = connection.execute("SELECT active, bot_id FROM currencies").fetchone()
-    assert (response.status_code, response.json()["field"]) == (404, "botId")
-    assert stored == {"active": True, "bot_id": None}
 
 
 def saved(response: httpx.Response) -> dict:

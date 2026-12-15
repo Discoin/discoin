@@ -4,7 +4,7 @@ import { FAILED_LOGOUT_MESSAGE } from "../src/mocks/failingLogout.js";
 import {
   NARROW_PHONE_VIEWPORT,
   PHONE_VIEWPORT,
-  expectWcagCompliance,
+  expectWcagComplianceInBothThemes,
   accountButton,
   boxOf,
   failLogOutFromDrawer,
@@ -17,8 +17,6 @@ import {
   startWithFailingLogout,
   waitForData,
 } from "./support.js";
-
-const THEMES = ["light", "dark"] as const;
 
 async function logOut(page: Page) {
   await accountButton(page).click();
@@ -80,17 +78,16 @@ test("a page that needs a login offers Discord login back to the same page", asy
   );
 });
 
-for (const theme of THEMES) {
-  test(`the logged out view meets WCAG 2.2 AA in the ${theme} theme`, async ({
-    page,
-  }) => {
-    await page.emulateMedia({ colorScheme: theme });
-    await openPage(page, "/admin");
-    await logOut(page);
+test("the logged out view meets WCAG 2.2 AA in both themes", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openPage(page, "/admin");
+  await logOut(page);
+  await expect(page.getByText("Log in to see this page")).toBeVisible();
 
-    await expectWcagCompliance(page);
-  });
-}
+  await expectWcagComplianceInBothThemes(page);
+});
 
 test("the header login sits at the far right with the Discord logo", async ({
   page,
@@ -165,17 +162,15 @@ test("clicking outside closes the account panel", async ({ page }) => {
   await expect(page.locator(".account-menu__panel")).toHaveCount(0);
 });
 
-for (const theme of THEMES) {
-  test(`the open account panel meets WCAG 2.2 AA in the ${theme} theme`, async ({
-    page,
-  }) => {
-    await page.emulateMedia({ colorScheme: theme });
-    await openPage(page, "/");
-    await accountButton(page).click();
+test("the open account panel meets WCAG 2.2 AA in both themes", async ({
+  page,
+}) => {
+  await openPage(page, "/");
+  await accountButton(page).click();
+  await expect(page.getByRole("button", { name: "Log out" })).toBeVisible();
 
-    await expectWcagCompliance(page);
-  });
-}
+  await expectWcagComplianceInBothThemes(page);
+});
 
 const EDGE_TOLERANCE_PX = 24;
 const SUBPIXEL_PX = 1;
@@ -194,7 +189,6 @@ test("on a phone, Discoin, the theme toggle and the menu button share one middle
 }) => {
   await page.setViewportSize(PHONE_VIEWPORT);
   await openPage(page, "/");
-  await page.evaluate(() => document.fonts.ready);
   const wordmark = await middleOf(
     page.locator(".site-header__brand > *").first(),
   );

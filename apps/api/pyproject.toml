@@ -6,6 +6,7 @@ dependencies = [
     "cryptography>=50.0.2",
     "fastapi[standard]>=0.165.2",
     "psycopg[binary,pool]>=3.3.9",
+    "redis>=8.2.1",
 ]
 
 [dependency-groups]

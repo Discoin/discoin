@@ -54,18 +54,35 @@ async function reserveOf(api: DiscoinApi, currencyId: string) {
 }
 
 describe("admin reversal windows", () => {
-  const RECENT = [PEBBLES_INTO_OATS, SCRAP_INTO_TICKETS, OATS_INTO_GEMS];
+  const AFTER_NOON = [PEBBLES_INTO_OATS, SCRAP_INTO_TICKETS];
+  const RECENT = [...AFTER_NOON, OATS_INTO_GEMS];
 
   test.each([
-    { window: "24h" as const, expected: RECENT },
-    { window: "30d" as const, expected: RECENT },
+    {
+      window: "24h" as const,
+      now: "2026-11-13T12:00:00Z",
+      expected: AFTER_NOON,
+    },
+    {
+      window: "7d" as const,
+      now: "2026-11-19T12:00:00Z",
+      expected: AFTER_NOON,
+    },
+    {
+      window: "30d" as const,
+      now: "2026-12-12T12:00:00Z",
+      expected: AFTER_NOON,
+    },
     {
       window: "all" as const,
+      now: "2026-11-13T00:00:00Z",
       expected: [...RECENT, TICKETS_INTO_OATS_IN_SEPTEMBER],
     },
   ])(
     "$window lists the user's completed trades in it, newest first",
-    async ({ window, expected }) => {
+    async ({ window, now, expected }) => {
+      vi.setSystemTime(new Date(now));
+
       expect(await adminPreview({ window })).toEqual(expected);
     },
   );

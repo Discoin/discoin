@@ -22,7 +22,7 @@ def test_value_is_worth_over_reserve_and_rate_is_the_value_ratio() -> None:
 
 
 EVEN = CurveSide(reserve=Decimal(300))
-REMAINING = [Decimal("0.01"), Decimal(50), Decimal("1234.56")]
+REMAINING = [Decimal("0.01"), Decimal("0.02"), Decimal(50), Decimal("1234.56")]
 
 
 @pytest.mark.parametrize(
@@ -109,7 +109,7 @@ def test_payout_with_unequal_worth_uses_the_power_curve() -> None:
 
 def test_payout_with_unequal_worth_matches_small_amount_rate() -> None:
     small = Decimal(100)
-    expected_per_unit = rate(STRONG, WEAK)
+    expected_per_unit = Decimal("0.4")
 
     assert payout(small, STRONG, WEAK) / small == pytest.approx(expected_per_unit, rel=Decimal("0.001"))
 

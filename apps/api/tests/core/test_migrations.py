@@ -1,3 +1,4 @@
+import hashlib
 import shutil
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -9,6 +10,28 @@ import pytest
 from psycopg.types.json import Jsonb
 
 from app.core.migrations import MIGRATIONS_DIRECTORY, MigrationError, apply_migrations
+
+MIGRATION_SHA256 = {
+    "0001_initial_schema.sql": "de0427bc92777a9f5175feb0253c7d14ccddc2a81c3a1000323e2f4c5c942639",
+    "0002_user_avatar.sql": "34526480eb415276a7e97980e2285ca93075ab9133926b7ff590ab5952bc9b0e",
+    "0003_currency_multiplier.sql": "21ac1244e9bdb8f6f6c08fccab220f0bd81f79666fdafd53f5fda4e6b88f6617",
+    "0004_bots.sql": "f2c3f3f8f6be219fba25e4d832bcb2e25c94bb8616d477b475bdcf29ed55d1f4",
+    "0005_bot_events.sql": "a8f42c7e785e149c416cc8702b6b7f429443ac19f7be134355aaf869ddba14f3",
+    "0006_undone_handled.sql": "fdcdf3a260354fcd01a7aa245de65eb7acc5dfdb8b03a74b84832341f3f42fdd",
+    "0007_webhook_tests.sql": "7375dea61532d6ce1fb4ee47d06e713f3f801b0430b4de83be43b8d26433cd97",
+    "0008_feed_event_results.sql": "ea53963fb6b48f23e43433721c0053a802bfe234c00a2a9674d2b6b63c0e84ae",
+}
+
+
+@pytest.fixture
+def database_url(empty_database_url: str) -> str:
+    return empty_database_url
+
+
+def test_applied_migration_files_are_never_edited() -> None:
+    hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in MIGRATIONS_DIRECTORY.glob("*.sql")}
+
+    assert hashes == MIGRATION_SHA256
 
 
 def write_migration(directory: Path, file_name: str, statements: str) -> None:
@@ -201,35 +224,24 @@ def column_names(connection: psycopg.Connection, table: str) -> set[str]:
     return {row["column_name"] for row in rows}
 
 
-def test_bots_migration_leaves_every_currency_botless_and_live(at_multiplier_release: psycopg.Connection) -> None:
-    rows = at_multiplier_release.execute(
+def test_bots_migration_upgrades_existing_rows(at_multiplier_release: psycopg.Connection) -> None:
+    currencies = at_multiplier_release.execute(
         "SELECT abbreviation, bot_id, removed_at FROM currencies ORDER BY 1"
     ).fetchall()
+    bots = at_multiplier_release.execute("SELECT count(*) AS bots FROM bots").fetchone()["bots"]
+    dropped = {"owner_id", "webhook_url", "webhook_secret_sealed", "api_token_hash"}
+    transaction = at_multiplier_release.execute("SELECT status FROM transactions").fetchone()
+    block = at_multiplier_release.execute("SELECT currency_id, bot_id, unblocked_at FROM blocks").fetchone()
+    delivery = at_multiplier_release.execute("SELECT state, last_error FROM webhook_deliveries").fetchone()
 
-    assert rows == [
+    assert currencies == [
         {"abbreviation": "GEM", "bot_id": None, "removed_at": None},
         {"abbreviation": "OAT", "bot_id": None, "removed_at": None},
     ]
-    assert at_multiplier_release.execute("SELECT count(*) AS bots FROM bots").fetchone()["bots"] == 0
-
-
-def test_bots_migration_drops_owner_token_and_webhook_columns(at_multiplier_release: psycopg.Connection) -> None:
-    dropped = {"owner_id", "webhook_url", "webhook_secret_sealed", "api_token_hash"}
-
+    assert bots == 0
     assert column_names(at_multiplier_release, "currencies") & dropped == set()
-
-
-def test_bots_migration_keeps_pending_transactions_and_blocks(at_multiplier_release: psycopg.Connection) -> None:
-    transaction = at_multiplier_release.execute("SELECT status FROM transactions").fetchone()
-    block = at_multiplier_release.execute("SELECT currency_id, bot_id, unblocked_at FROM blocks").fetchone()
-
     assert transaction == {"status": "Pending"}
     assert block == {"currency_id": UUID(OATS), "bot_id": None, "unblocked_at": None}
-
-
-def test_bots_migration_drops_deliveries_that_lost_their_webhook(at_multiplier_release: psycopg.Connection) -> None:
-    delivery = at_multiplier_release.execute("SELECT state, last_error FROM webhook_deliveries").fetchone()
-
     assert delivery["state"] == "dropped"
     assert delivery["last_error"].startswith("The currency webhook was removed")
 

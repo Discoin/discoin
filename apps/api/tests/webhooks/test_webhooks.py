@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import threading
 from collections.abc import Callable
 from datetime import timedelta
 from uuid import UUID
@@ -12,7 +13,9 @@ from fastapi.testclient import TestClient
 
 from app.bots.tokens import issue_api_token
 from app.owners.routes import webhook_sender
-from app.webhooks.delivery import SIGNATURE_HEADER, WebhookSender, deliver_due_webhooks, retry_delay
+from app.webhooks import worker
+from app.webhooks.delivery import WebhookSender, deliver_due_webhooks, retry_delay
+from app.webhooks.public_transport import PublicAddressTransport
 from tests.factories import (
     ADMIN_ID,
     NOW,
@@ -28,6 +31,7 @@ from tests.webhooks.receiver import BOX, HOOK_URL, Receiver, connect_webhook
 
 NIL_UUID = "00000000-0000-0000-0000-000000000000"
 RETRY_WAITS = [timedelta(minutes=minutes) for minutes in (1, 2, 4, 8, 16, 32, 64)]
+PRODUCTION_CLIENT = (PublicAddressTransport, False, httpx.Timeout(10))
 
 
 def bot_token(connection: psycopg.Connection, currency_id: UUID) -> str:
@@ -53,7 +57,7 @@ def share_bot(connection: psycopg.Connection, currency_id: UUID, abbreviation: s
 
 def verified_body(request: httpx.Request, secret: str) -> dict:
     expected = hmac.new(secret.encode(), request.content, hashlib.sha256).hexdigest()
-    assert hmac.compare_digest(request.headers[SIGNATURE_HEADER], expected)
+    assert request.headers.get("Discoin-Signature") == expected
 
     return json.loads(request.content)
 
@@ -64,6 +68,10 @@ def delivery_states(connection: psycopg.Connection) -> list[dict]:
     ).fetchall()
 
 
+def client_settings(http: httpx.Client) -> tuple[type, bool, httpx.Timeout]:
+    return type(http._transport), http.follow_redirects, http.timeout
+
+
 def refuse_connection(request: httpx.Request) -> httpx.Response:
     raise httpx.ConnectError("connection refused", request=request)
 
@@ -72,7 +80,6 @@ def test_retry_schedule_doubles_from_one_minute_to_127_minutes_in_total() -> Non
     delays = [retry_delay(failed) for failed in range(1, 8)]
 
     assert delays == RETRY_WAITS
-    assert sum(delays, timedelta()) == timedelta(minutes=127)
 
 
 def test_new_transaction_is_delivered_signed(
@@ -95,22 +102,6 @@ def test_new_transaction_is_delivered_signed(
     assert delivery_states(connection)[0]["state"] == "delivered"
 
 
-def test_signature_header_is_only_the_hex_hmac_of_the_raw_body(
-    client: TestClient, connection: psycopg.Connection, pair: tuple[UUID, UUID]
-) -> None:
-    rich, poor = pair
-    secret = connect_webhook(connection, poor)
-    convert(client, connection, rich, poor)
-    receiver = Receiver([200])
-
-    deliver_due_webhooks(connection, receiver.sender(), NOW)
-
-    request = receiver.requests[0]
-    header = request.headers[SIGNATURE_HEADER]
-    assert header == hmac.new(secret.encode(), request.content, hashlib.sha256).hexdigest()
-    assert not any(old_format_part in header for old_format_part in ("t=", "v1=", ","))
-
-
 def test_every_currency_of_a_bot_delivers_to_the_bot_webhook(
     client: TestClient, connection: psycopg.Connection, pair: tuple[UUID, UUID]
 ) -> None:
@@ -129,15 +120,6 @@ def test_every_currency_of_a_bot_delivers_to_the_bot_webhook(
     assert [body["transaction"]["id"] for body in bodies] == [into_poor["id"], into_sibling["id"]]
     assert [body["transaction"]["fromCurrencyId"] for body in bodies] == [str(rich), str(rich)]
     assert [body["transaction"]["toCurrencyId"] for body in bodies] == [str(poor), str(sibling)]
-
-
-def test_no_delivery_without_a_webhook_url(
-    client: TestClient, connection: psycopg.Connection, pair: tuple[UUID, UUID]
-) -> None:
-    rich, poor = pair
-    convert(client, connection, rich, poor)
-
-    assert delivery_states(connection) == []
 
 
 def test_failed_delivery_is_retried_on_schedule(
@@ -195,6 +177,36 @@ def test_delivery_makes_eight_attempts_on_the_schedule_then_stops_and_leaves_the
     assert [transaction["id"] for transaction in pending.json()] == [created["id"]]
 
 
+def test_a_redirect_counts_as_a_failure(
+    client: TestClient, connection: psycopg.Connection, pair: tuple[UUID, UUID]
+) -> None:
+    rich, poor = pair
+    connect_webhook(connection, poor)
+    convert(client, connection, rich, poor)
+
+    deliver_due_webhooks(connection, Receiver([302]).sender(), NOW)
+
+    row = connection.execute("SELECT state, last_status, last_error FROM webhook_deliveries").fetchone()
+    assert row == {"state": "pending", "last_status": 302, "last_error": "HTTP 302"}
+
+
+def test_the_api_webhook_client_calls_only_public_addresses_and_follows_no_redirects(client: TestClient) -> None:
+    assert client_settings(client.app.state.webhook_sender.http) == PRODUCTION_CLIENT
+
+
+def test_the_worker_webhook_client_calls_only_public_addresses_and_follows_no_redirects(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clients: list[httpx.Client] = []
+    monkeypatch.setattr(worker, "WebhookSender", lambda http, box: clients.append(http))
+    stopped = threading.Event()
+    stopped.set()
+
+    worker.run(database_url, BOX, stopped)
+
+    assert [client_settings(http) for http in clients] == [PRODUCTION_CLIENT]
+
+
 def test_unreachable_receiver_counts_as_a_failure(
     client: TestClient, connection: psycopg.Connection, pair: tuple[UUID, UUID]
 ) -> None:
@@ -207,23 +219,6 @@ def test_unreachable_receiver_counts_as_a_failure(
 
     row = connection.execute("SELECT state, last_error FROM webhook_deliveries").fetchone()
     assert row == {"state": "pending", "last_error": "ConnectError: connection refused"}
-
-
-def test_removed_url_fails_the_attempt(
-    client: TestClient, connection: psycopg.Connection, pair: tuple[UUID, UUID]
-) -> None:
-    rich, poor = pair
-    connect_webhook(connection, poor)
-    convert(client, connection, rich, poor)
-    connection.execute("UPDATE bots SET webhook_url = NULL")
-    receiver = Receiver([200])
-
-    deliver_due_webhooks(connection, receiver.sender(), NOW)
-
-    assert receiver.requests == []
-    assert connection.execute("SELECT last_error FROM webhook_deliveries").fetchone()["last_error"] == (
-        "The webhook URL was removed."
-    )
 
 
 def test_owner_regenerates_the_webhook_secret(

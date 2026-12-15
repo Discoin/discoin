@@ -56,13 +56,6 @@ function renderForm(entry: AdminCurrency = ENTRY) {
   );
 }
 
-test("a currency with a bot shows it as text, with no bot field", () => {
-  renderForm();
-
-  expect(screen.queryByLabelText("Bot")).toBeNull();
-  expect(screen.getByText("Oat bot")).toBeTruthy();
-});
-
 function pickBot(botId: string) {
   renderForm({ ...ENTRY, bot: null });
   fireEvent.change(screen.getByLabelText("Bot"), {

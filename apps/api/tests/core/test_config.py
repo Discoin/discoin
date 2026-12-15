@@ -7,6 +7,7 @@ SECOND_ID = "100000000000000002"
 
 VALID_ENVIRONMENT = {
     "DATABASE_URL": "postgresql://example/discoin",
+    "REDIS_URL": "redis://example:6379/0",
     "FIRST_ADMIN_IDS": FIRST_ID,
     "DISCORD_CLIENT_ID": "client",
     "DISCORD_CLIENT_SECRET": "secret",
@@ -27,6 +28,7 @@ def environment(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
 def test_reads_every_setting(environment: pytest.MonkeyPatch) -> None:
     assert Settings.from_environment() == Settings(
         database_url="postgresql://example/discoin",
+        redis_url="redis://example:6379/0",
         first_admin_ids=(FIRST_ID,),
         discord_client_id="client",
         discord_client_secret="secret",

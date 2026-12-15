@@ -38,6 +38,7 @@ Every setting is required. The API refuses to start when one is missing or malfo
 | Variable | Used by | Value |
 | --- | --- | --- |
 | `DATABASE_URL` | API, worker, seed, tests | PostgreSQL connection URL |
+| `REDIS_URL` | API, tests | Redis connection URL, like `redis://localhost:6379/0`. Holds the rate limit counts, so they survive a restart. While Redis is down, every route but `/health` answers `500` |
 | `FIRST_ADMIN_IDS` | API | Comma separated Discord user IDs, like `123456789012345678,234567890123456789`. All of them become admins together, only while no admin exists. Later changes to the list are ignored, so use the Admins page instead |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | API | From the Discord developer portal |
 | `DISCORD_REDIRECT_URI` | API | The API's `/auth/discord/callback` URL, registered in the portal |
@@ -47,14 +48,15 @@ Every setting is required. The API refuses to start when one is missing or malfo
 
 Make a key with `python -c "import base64, os; print(base64.b64encode(os.urandom(32)).decode())"`.
 
-For tests, start a throwaway database and point `DATABASE_URL` at it:
+For tests, start a throwaway database and Redis, and point `DATABASE_URL` and `REDIS_URL` at them:
 
 ```
 docker run -d --name discoin-api-test-pg -e POSTGRES_USER=discoin -e POSTGRES_PASSWORD=discoin -e POSTGRES_DB=discoin -p 55432:5432 postgres:latest
-DATABASE_URL=postgresql://discoin:discoin@localhost:55432/discoin npx nx run api:test
+docker run -d --name discoin-api-test-redis -p 56379:6379 redis:latest
+DATABASE_URL=postgresql://discoin:discoin@localhost:55432/discoin REDIS_URL=redis://localhost:56379/0 npx nx run api:test
 ```
 
-Each test works in its own schema and drops it afterwards.
+Each test works in its own schema and drops it afterwards. Each test also empties the Redis database first, so never point `REDIS_URL` at a Redis that holds real data.
 
 ## Deploying the bots release
 
@@ -197,7 +199,8 @@ Each bot has one row in `bot_feeds` holding its event counter. Each event in `bo
 
 ## Known limits
 
-- The rate limit lives in each API process. Behind the dashboard's nginx, every visitor shares nginx's address. To limit per visitor, start uvicorn with `--proxy-headers` and set `FORWARDED_ALLOW_IPS` to the proxy's address.
+- The rate limit counts in fixed one minute windows, so a client can send up to twice the limit across the turn of a minute.
+- Behind the dashboard's nginx, the API limits each visitor by the address nginx sees. nginx replaces `X-Forwarded-For` with that address, and compose sets `FORWARDED_ALLOW_IPS` to `*` so uvicorn trusts it. That is safe only while nginx is the one way to reach the API: never publish the API port. If another proxy sits in front of nginx, every visitor shares that proxy's address.
 - The worker checks a webhook host's addresses before connecting, but DNS could change between the check and the connection.
 - The worker sends one webhook at a time.
 - Rotating `WEBHOOK_SECRET_KEY` makes every stored webhook secret unreadable, so owners would need to generate new ones.

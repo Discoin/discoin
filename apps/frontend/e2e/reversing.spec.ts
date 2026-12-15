@@ -6,6 +6,7 @@ import {
   reversalTable,
   reviewReversal,
   startReversal,
+  waitForData,
 } from "./support.js";
 
 const NOW = new Date("2026-11-13T00:00:00Z");
@@ -22,10 +23,13 @@ function reviewRows(page: Page) {
 
 async function reversedOnDashboard(page: Page) {
   await page.getByRole("link", { name: "Dashboard" }).click();
-
-  return page
+  const rows = page
     .getByRole("table", { name: "Recent transactions" })
-    .locator("tbody tr", { hasText: "Reversed" });
+    .locator("tbody tr");
+  await expect(rows.first()).toBeVisible();
+  await waitForData(page);
+
+  return rows.filter({ hasText: "Reversed" });
 }
 
 test("the reversal options only show once the checkbox is on", async ({

@@ -80,8 +80,9 @@ import {
 } from "./transactionView.js";
 import { mockViewerId } from "./viewer.js";
 
-const LATENCY_MS = 300;
+const LATENCY_MS = mockLatencyMs();
 const DAY_MS = 86_400_000;
+const RESERVE_POINT_STEP_MS = 60_000;
 const DISCORD_ID_PATTERN = /^\d{17,20}$/;
 const ABBREVIATION_PATTERN = /^[A-Z]{3,4}$/;
 const SECRET_PREFIX = "whsec_";
@@ -166,6 +167,17 @@ function sampleState(): MockState {
     loggedIn: true,
     webhookTests: {},
   });
+}
+
+function mockLatencyMs(): number {
+  const setting: string | undefined = import.meta.env.VITE_MOCK_LATENCY_MS;
+  if (setting === undefined || !/^\d+$/.test(setting)) {
+    throw new Error(
+      `Set VITE_MOCK_LATENCY_MS to the mock API delay in whole milliseconds. Got "${setting}".`,
+    );
+  }
+
+  return Number(setting);
 }
 
 function respond<T>(produce: () => T): Promise<T> {
@@ -709,9 +721,13 @@ export function createMockApi(): DiscoinApi {
 
   function setReserve(currencyId: string, reserve: number): void {
     replaceCurrency(withReserve(currency(currencyId), reserve));
+    const history = lookup(state.histories, currencyId, "currency");
+    // The sample history ends on a fixed date, so a new point follows it, not the wall clock.
+    const at =
+      Date.parse(history[history.length - 1].at) + RESERVE_POINT_STEP_MS;
     state.histories[currencyId] = [
-      ...lookup(state.histories, currencyId, "currency"),
-      { at: new Date().toISOString(), reserve },
+      ...history,
+      { at: new Date(at).toISOString(), reserve },
     ];
   }
 

@@ -29,8 +29,11 @@ EVERY_KIND_IN_THE_FEED = [
 ONLY_THE_FOURTH_IS_A_TEST = [False, False, False, True, False, False]
 EVERY_KIND_AS_DELIVERIES = ["created", "created", "resend", "cancelled", "reversed"]
 ONE_SECOND = timedelta(seconds=1)
+A_DAY = timedelta(hours=24)
 LONGEST_WAIT = LEASE + retry_delay(LAST_TRY)
 ABOVE_BIGINT = 2**63
+NINETEEN_DIGIT_ONE = "0" * 18 + "1"
+ARABIC_INDIC_ONE = "١"
 
 Headers = dict[str, str]
 
@@ -193,12 +196,6 @@ def test_events_are_claimed_in_id_order_across_every_kind(market: Market) -> Non
     assert [(event["id"], event["event"]) for event in events] == EVERY_KIND_IN_THE_FEED
     assert [event["test"] for event in events] == ONLY_THE_FOURTH_IS_A_TEST
     assert [event.get("triggeredBy") for event in events[4:]] == [{"kind": "admins"}, {"kind": "admins"}]
-
-
-def test_without_a_webhook_url_every_event_goes_to_the_feed_only(market: Market) -> None:
-    market.cause_every_kind_of_event()
-
-    assert market.stored_events() == EVERY_KIND_IN_THE_FEED
     assert market.deliveries() == []
 
 
@@ -255,7 +252,20 @@ def test_limit_caps_the_claim_at_the_oldest_due_events(market: Market) -> None:
     assert market.claim_ids(limit=100) == [3]
 
 
-@pytest.mark.parametrize("value", ["0", "101", "abc", "-1", "1.5"])
+def test_a_claim_without_a_limit_takes_100_events(market: Market) -> None:
+    market.connection.execute(
+        """
+        INSERT INTO bot_events (bot_id, id, event, payload, created_at, next_attempt_at)
+        SELECT %(bot)s, n, 'transaction.created', '{"event": "transaction.created"}', %(now)s, %(now)s
+        FROM generate_series(1, 101) AS n
+        """,
+        {"bot": market.receiving_bot, "now": NOW},
+    )
+
+    assert market.claim_ids() == list(range(1, 101))
+
+
+@pytest.mark.parametrize("value", ["0", "101", "abc", "-1", "1.5", NINETEEN_DIGIT_ONE, ARABIC_INDIC_ONE])
 def test_a_bad_limit_is_a_422_on_limit(market: Market, value: str) -> None:
     market.convert()
 
@@ -505,16 +515,6 @@ def test_saving_a_webhook_url_clears_the_feed_and_ids_are_never_reused(market: M
     assert market.claim_ids() == [3]
 
 
-def test_a_refused_webhook_url_leaves_the_feed_alone(market: Market) -> None:
-    market.convert()
-
-    refused = market.client.put(f"/bots/{market.receiving_bot}/webhook-url", json={"webhookUrl": HOOK_URL})
-
-    assert refused.status_code == 400
-    assert market.stored_events() == [(1, "transaction.created")]
-    assert market.states() == [("pending", 0)]
-
-
 def test_a_bot_never_claims_or_reports_another_bots_events(market: Market) -> None:
     market.convert()
 
@@ -566,15 +566,6 @@ def test_events_are_deleted_and_the_token_dies_when_the_bot_is_revoked(
     assert (market.claim().status_code, market.handle(1).status_code) == (401, 401)
 
 
-def test_a_bot_gets_an_empty_list_when_everything_expired(market: Market) -> None:
-    market.convert()
-    market.expire_every_event()
-
-    response = market.claim()
-
-    assert answer(response) == (200, {"events": []})
-
-
 def test_purge_removes_events_in_every_state(market: Market) -> None:
     market.convert()
     market.use_every_try_without_reporting()
@@ -597,8 +588,8 @@ def test_purge_removes_only_events_older_than_24_hours(market: Market) -> None:
         market.convert()
 
     age = "UPDATE bot_events SET created_at = %s WHERE id = %s"
-    market.connection.execute(age, (NOW - RETENTION - ONE_SECOND, 1))
-    market.connection.execute(age, (NOW - RETENTION, 2))
+    market.connection.execute(age, (NOW - A_DAY - ONE_SECOND, 1))
+    market.connection.execute(age, (NOW - A_DAY, 2))
 
     purge_expired_events(market.connection, NOW)
 

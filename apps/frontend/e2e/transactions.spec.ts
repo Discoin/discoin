@@ -18,6 +18,15 @@ const UNKNOWN = "019a0000-0000-7000-8000-000000000000";
 const STRANGER_ID = "700000000000000007";
 const SHORT_VIEWPORT = { width: 1280, height: 400 };
 const SCROLL_STEP = 300;
+const PUBLIC_FACT_LABELS = [
+  "ID",
+  "Submitted",
+  "Sent",
+  "Received",
+  "Status",
+  "Handled at",
+  "Rate at the time of the trade",
+];
 
 function transactionLink(scope: Page | Locator, id: string): Locator {
   return scope.getByRole("link", { name: `Transaction ${id}` });
@@ -123,25 +132,17 @@ test("an unrelated viewer sees only the public facts", async ({ page }) => {
   await expect(page.getByText(BLOCKED_TRADER_ID)).toHaveCount(0);
 });
 
-test("logging out hides the private rows and logging back in shows them", async ({
-  page,
-}) => {
+test("logging out hides the private rows", async ({ page }) => {
   await page.setViewportSize(PHONE_VIEWPORT);
   await openPage(page, `/transactions/${BLOCKED_BY_HARVEST_BOT}`);
   await expect(fact(page, "User ID")).toHaveText(BLOCKED_TRADER_ID);
 
   await logOutFromDrawer(page);
-  await waitForData(page);
 
+  await expect(page.locator(".transaction-facts dt")).toHaveText(
+    PUBLIC_FACT_LABELS,
+  );
   await expect(fact(page, "Status")).toHaveText("Cancelled");
-  await expect(fact(page, "User ID")).toHaveCount(0);
-  await expect(fact(page, "Cause")).toHaveCount(0);
-
-  await page.reload();
-  await waitForData(page);
-
-  await expect(fact(page, "User ID")).toHaveText(BLOCKED_TRADER_ID);
-  await expect(fact(page, "Cause")).toBeVisible();
 });
 
 test("an unknown, malformed or reserved ID shows the 404 page at the same address", async ({

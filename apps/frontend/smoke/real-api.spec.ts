@@ -38,6 +38,36 @@ test("Resources opens the API docs page, and the API serves no Swagger UI", asyn
   expect((await page.request.get("/api/openapi.json")).ok()).toBe(true);
 });
 
+const ENDPOINT_HEADING = /^(GET|POST|PUT|PATCH|DELETE) \//;
+
+function withBlankPlaceholders(endpoint: string): string {
+  return endpoint.replace(/\{[^}]+\}/g, "{}");
+}
+
+test("every endpoint the docs page lists is served by the API", async ({
+  page,
+}) => {
+  const schema: { paths: Record<string, Record<string, unknown>> } = await (
+    await page.request.get("/api/openapi.json")
+  ).json();
+  const served = Object.entries(schema.paths).flatMap(([path, operations]) =>
+    Object.keys(operations).map((method) =>
+      withBlankPlaceholders(`${method.toUpperCase()} ${path}`),
+    ),
+  );
+
+  await openPage(page, "/docs");
+  const headings = await page
+    .getByRole("heading", { level: 3 })
+    .allTextContents();
+  const documented = headings
+    .filter((heading) => ENDPOINT_HEADING.test(heading))
+    .map(withBlankPlaceholders);
+
+  expect(documented).not.toEqual([]);
+  expect(served).toEqual(expect.arrayContaining(documented));
+});
+
 test("logged out visitors are offered Discord login on gated pages", async ({
   page,
 }) => {

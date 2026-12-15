@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/preact";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { ApiError, ConnectionError } from "../api/errors.js";
@@ -9,9 +15,12 @@ import {
   useAction,
 } from "./useAction.js";
 
-afterEach(cleanup);
-
 const onEscaped = vi.fn();
+
+afterEach(() => {
+  cleanup();
+  onEscaped.mockReset();
+});
 
 function SaveButton({ task }: { task: () => Promise<string> }) {
   const action = useAction();
@@ -38,7 +47,7 @@ function saveWith(task: () => Promise<string>) {
 }
 
 async function settledState() {
-  await vi.waitFor(() =>
+  await waitFor(() =>
     expect(screen.getByTestId("state").textContent).not.toBe("pending"),
   );
 
@@ -56,6 +65,7 @@ test("an API refusal ends failed with the API's message", async () => {
 
   expect(await settledState()).toBe("failed");
   expect(screen.getByRole("status").textContent).toBe("That name is taken.");
+  expect(onEscaped).not.toHaveBeenCalled();
 });
 
 test("a request that got no answer ends failed and says it may not have gone through", async () => {
@@ -67,6 +77,7 @@ test("a request that got no answer ends failed and says it may not have gone thr
     "disabled",
     false,
   );
+  expect(onEscaped).not.toHaveBeenCalled();
 });
 
 test("an unexpected error ends failed, says so and still escapes", async () => {
@@ -77,5 +88,5 @@ test("an unexpected error ends failed, says so and still escapes", async () => {
   expect(screen.getByRole("status").textContent).toBe(
     UNEXPECTED_FAILURE_MESSAGE,
   );
-  await vi.waitFor(() => expect(onEscaped).toHaveBeenCalledWith(bug));
+  await waitFor(() => expect(onEscaped).toHaveBeenCalledWith(bug));
 });

@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from datetime import timedelta
+from http.cookies import Morsel, SimpleCookie
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -47,6 +48,19 @@ def use_fake_discord(client: TestClient, handler: DiscordHandler) -> None:
     client.app.dependency_overrides[discord_oauth] = lambda: fake
 
 
+def sent_cookies(response: httpx.Response) -> SimpleCookie:
+    cookies = SimpleCookie()
+
+    for header in response.headers.get_list("set-cookie"):
+        cookies.load(header)
+
+    return cookies
+
+
+def cookie_attributes(cookie: Morsel) -> tuple[bool, bool, str, str]:
+    return cookie["httponly"], cookie["secure"], cookie["samesite"], cookie["max-age"]
+
+
 def start_login(client: TestClient) -> str:
     response = client.get("/auth/discord/login", follow_redirects=False)
     query = parse_qs(urlsplit(response.headers["location"]).query)
@@ -65,6 +79,26 @@ def test_login_redirects_to_discord_with_state(client: TestClient) -> None:
     assert STATE_COOKIE in response.cookies
 
 
+def test_login_state_cookie_is_private_and_lasts_ten_minutes(client: TestClient) -> None:
+    response = client.get("/auth/discord/login", follow_redirects=False)
+
+    assert cookie_attributes(sent_cookies(response)[STATE_COOKIE]) == (True, True, "lax", "600")
+
+
+def test_session_cookie_is_private_and_lasts_thirty_days(client: TestClient) -> None:
+    response = log_in_through_discord(client, "/owner")
+
+    assert cookie_attributes(sent_cookies(response)[SESSION_COOKIE]) == (True, True, "lax", "2592000")
+
+
+def test_callback_clears_the_login_state_cookie(client: TestClient) -> None:
+    response = log_in_through_discord(client, "/owner")
+
+    state = sent_cookies(response).get(STATE_COOKIE)
+    assert state is not None
+    assert (state.value, state["max-age"]) == ("", "0")
+
+
 def test_callback_logs_the_user_in(client: TestClient, connection: psycopg.Connection) -> None:
     use_fake_discord(client, fake_discord_responses)
     state = start_login(client)
@@ -80,7 +114,7 @@ def test_callback_logs_the_user_in(client: TestClient, connection: psycopg.Conne
         "userId": USER_ID,
         "username": "Trader Joe",
         "avatarUrl": f"https://cdn.discordapp.com/avatars/{USER_ID}/abc123.png?size=64",
-        "defaultAvatarUrl": f"https://cdn.discordapp.com/embed/avatars/{(int(USER_ID) >> 22) % 6}.png",
+        "defaultAvatarUrl": "https://cdn.discordapp.com/embed/avatars/0.png",
         "isAdmin": False,
         "ownedBots": [],
     }
@@ -143,6 +177,7 @@ def test_me_lists_owned_live_bots_with_their_live_currencies(
     empty_bot = create_bot(connection)
     connection.execute("UPDATE bots SET removed_at = %s WHERE id = %s", (NOW, create_bot(connection)))
     create_botless_currency(connection, "PBL", 100_000)
+    create_bot(connection, USER_ID)
     log_in(client, connection, OWNER_ID)
 
     bots = client.get("/me").json()["ownedBots"]

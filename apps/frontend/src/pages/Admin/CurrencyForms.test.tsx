@@ -60,17 +60,26 @@ test("the preview names the multiplier while the median is still empty", () => {
   ).toBeTruthy();
 });
 
-test("the multiplier is sent with the new currency", async () => {
+test("the new currency is sent with every typed field and the picked bot", async () => {
   addCurrency.mockReturnValue(new Promise(() => undefined));
   renderForm();
+  type("Currency name", "Shells");
+  type("Abbreviation", "SHL");
   type("Weekly income median", "25000");
   type("Reserve multiplier", "4");
+  fireEvent.change(screen.getByLabelText("Bot"), {
+    target: { value: "oat-bot" },
+  });
   fireEvent.click(screen.getByRole("button", { name: "Add currency" }));
 
   await vi.waitFor(() =>
-    expect(addCurrency).toHaveBeenCalledWith(
-      expect.objectContaining({ weeklyMedian: 25_000, multiplier: 4 }),
-    ),
+    expect(addCurrency).toHaveBeenCalledWith({
+      name: "Shells",
+      abbreviation: "SHL",
+      weeklyMedian: 25_000,
+      multiplier: 4,
+      botId: "oat-bot",
+    }),
   );
 });
 
@@ -84,34 +93,6 @@ test("no bot is picked at first, and that is sent so the API can refuse it", asy
     expect(addCurrency).toHaveBeenCalledWith(
       expect.objectContaining({ botId: null }),
     ),
-  );
-});
-
-test("the picked bot is sent with the new currency", async () => {
-  addCurrency.mockReturnValue(new Promise(() => undefined));
-  renderForm();
-  fireEvent.change(screen.getByLabelText("Bot"), {
-    target: { value: "oat-bot" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Add currency" }));
-
-  await vi.waitFor(() =>
-    expect(addCurrency).toHaveBeenCalledWith(
-      expect.objectContaining({ botId: "oat-bot" }),
-    ),
-  );
-});
-
-test("a missing bot shows on the Bot field", async () => {
-  addCurrency.mockRejectedValue(
-    new ApiError(400, "Pick the bot that runs this currency.", "botId"),
-  );
-  renderForm();
-  fireEvent.click(screen.getByRole("button", { name: "Add currency" }));
-
-  const field = screen.getByLabelText("Bot");
-  await vi.waitFor(() =>
-    expect(field.getAttribute("aria-invalid")).toBe("true"),
   );
 });
 

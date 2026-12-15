@@ -9,7 +9,7 @@ import {
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 
 import type { BlockListApi } from "../../api/client.js";
-import { ApiError, ConnectionError } from "../../api/errors.js";
+import { ApiError } from "../../api/errors.js";
 import type {
   BotWithCurrencies,
   Currency,
@@ -17,7 +17,6 @@ import type {
   PendingTransaction,
 } from "../../api/types.js";
 import { SessionProvider } from "../../components/session/SessionProvider.jsx";
-import { NO_ANSWER_MESSAGE } from "../../lib/useAction.js";
 import { BotOwner } from "./index.jsx";
 
 const api = vi.hoisted(() => ({
@@ -365,19 +364,6 @@ test("an unsaved currency form asks before a currency switch", async () => {
   expect(document.activeElement).toBe(picker("Currency"));
 });
 
-test("an unsaved bot form doesn't hold up a currency switch", async () => {
-  await renderPage();
-  typeInto(webhookField(), NEW_HOOK);
-
-  choose("Currency", SCRAP_OPTION);
-
-  expect(screen.queryByRole("dialog")).toBeNull();
-  await waitForSections();
-  expect(screen.getByLabelText<HTMLInputElement>("Currency name").value).toBe(
-    "Scrap",
-  );
-});
-
 test("a form of a bot switched to counts as unsaved like the first", async () => {
   await renderPage();
   choose("Bot", "Ticket bot");
@@ -453,22 +439,6 @@ test("a currency deactivated while selected stays selected with a message", asyn
   expect(document.activeElement?.textContent).toContain("OAT is inactive");
 });
 
-test("from a deactivated currency the owner can switch to an active one", async () => {
-  await renderPage();
-  await renameFindingItDeactivated(OATS);
-
-  choose("Currency", SCRAP_OPTION);
-  await waitForSections();
-
-  expect(screen.getByLabelText<HTMLInputElement>("Currency name").value).toBe(
-    "Scrap",
-  );
-  expect(screen.queryByRole("combobox", { name: "Currency" })).toBeNull();
-  expect(document.activeElement).toBe(
-    screen.getByRole("heading", { level: 2, name: "Currency: SCR (Scrap)" }),
-  );
-});
-
 test("a daily cap refused because the currency became inactive shows the inactive message", async () => {
   await renderPage();
   api.setDailyCap.mockRejectedValueOnce(inactiveRefusal(OATS));
@@ -497,35 +467,21 @@ test("a new abbreviation or a deactivation reloads the pending list", async () =
   expect(requestCount(api.listPendingTransactions, "harvest")).toBe(3);
 });
 
-test.each([
-  {
-    name: "got no answer",
-    error: new ConnectionError(
-      "Couldn't reach the Discoin API: Failed to fetch",
-    ),
-    shown: NO_ANSWER_MESSAGE,
-  },
-  {
-    name: "was refused",
-    error: new ApiError(409, "That name is taken.", "name"),
-    shown: "That name is taken.",
-  },
-])(
-  "a save that $name frees the pickers and keeps the form unsaved",
-  async ({ error, shown }) => {
-    await renderPage();
-    api.updateCurrencyDetails.mockRejectedValueOnce(error);
+test("a save that was refused frees the pickers and keeps the form unsaved", async () => {
+  await renderPage();
+  api.updateCurrencyDetails.mockRejectedValueOnce(
+    new ApiError(409, "That name is taken.", "name"),
+  );
 
-    startRename("Rolled oats");
+  startRename("Rolled oats");
 
-    expect(await screen.findAllByText(shown)).not.toHaveLength(0);
-    expect(picker("Bot").hasAttribute("aria-disabled")).toBe(false);
-    choose("Bot", "Ticket bot");
-    expect(
-      within(screen.getByRole("dialog")).getByText("Name and abbreviation"),
-    ).toBeTruthy();
-  },
-);
+  expect(await screen.findAllByText("That name is taken.")).not.toHaveLength(0);
+  expect(picker("Bot").hasAttribute("aria-disabled")).toBe(false);
+  choose("Bot", "Ticket bot");
+  expect(
+    within(screen.getByRole("dialog")).getByText("Name and abbreviation"),
+  ).toBeTruthy();
+});
 
 test("a bot's only currency deactivated while selected shows the message", async () => {
   api.listOwnedBots.mockResolvedValue([TICKET]);

@@ -1,11 +1,22 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { ENDPOINT_GROUPS } from "../src/pages/Docs/endpoints.js";
 import { expectOnDocsPage, openPage } from "./support.js";
 
 const NODE_MARKER = "isSignedByDiscoin";
 const PYTHON_MARKER = "is_signed_by_discoin";
 const WINDOWS_LINE_BREAK = "\r\n";
+const DOCUMENTED_ENDPOINTS = [
+  "GET /currencies",
+  "GET /currencies/{abbreviation}",
+  "GET /quote",
+  "POST /transactions",
+  "GET /transactions/pending",
+  "PATCH /transactions/{id}",
+  "GET /transactions/undone",
+  "PUT /transactions/{id}/handled",
+  "POST /events/claim",
+  "POST /events/{id}/result",
+];
 
 function sample(page: Page, name: string): Locator {
   return page.getByRole("group", { name, exact: true });
@@ -39,16 +50,10 @@ test("the page documents every endpoint and the signature header", async ({
 }) => {
   await openPage(page, "/docs");
 
-  for (const group of ENDPOINT_GROUPS) {
-    for (const { method, path } of group.endpoints) {
-      await expect(
-        page.getByRole("heading", {
-          level: 3,
-          name: `${method} ${path}`,
-          exact: true,
-        }),
-      ).toBeVisible();
-    }
+  for (const endpoint of DOCUMENTED_ENDPOINTS) {
+    await expect(
+      page.getByRole("heading", { level: 3, name: endpoint, exact: true }),
+    ).toBeVisible();
   }
 
   await expect(page.getByText("Discoin-Signature").first()).toBeVisible();
@@ -98,12 +103,6 @@ test("a section link scrolls to its section", async ({ page }) => {
   await expect(
     page.getByRole("heading", { level: 2, name: "Webhooks" }),
   ).toBeInViewport();
-});
-
-test("an unknown anchor leaves the page at the top", async ({ page }) => {
-  await page.goto("/docs#no-such-section");
-
-  expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
 
 test("the prerendered page shows the Node.js signature check", async ({

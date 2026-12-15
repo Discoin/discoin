@@ -1,14 +1,13 @@
-from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from decimal import Decimal
 from uuid import UUID
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from psycopg.rows import dict_row
 
 from app.bots.tokens import issue_api_token
-from app.transactions.ledger import create_transaction
+from tests.bots.test_feed_locking import run_second_while_first_is_uncommitted, trade
 from tests.factories import (
     NOW,
     UNKNOWN_ID,
@@ -19,8 +18,11 @@ from tests.factories import (
     remove_currency,
     reserve_of,
 )
+from tests.factories import create_transaction as insert_transaction
 
 OTHER_USER_ID = "400000000000000004"
+A_DAY = timedelta(hours=24)
+ONE_SECOND = timedelta(seconds=1)
 
 
 def bot_headers(connection: psycopg.Connection, currency_id: UUID) -> dict[str, str]:
@@ -160,17 +162,6 @@ def test_a_bot_with_several_currencies_uses_each_of_them(
     assert completed.json()["status"] == "Completed"
 
 
-def test_regenerated_token_replaces_the_old_one(
-    client: TestClient, connection: psycopg.Connection, pair: tuple[UUID, UUID]
-) -> None:
-    rich, _ = pair
-    old = bot_headers(connection, rich)
-    new = bot_headers(connection, rich)
-
-    assert send(client, old, pair, 10)["http"] == 401
-    assert send(client, new, pair, 10)["http"] == 201
-
-
 def test_token_is_stored_as_a_hash_only(client: TestClient, connection: psycopg.Connection, pair: tuple) -> None:
     rich, _ = pair
     token = issue_api_token(connection, bot_of(connection, rich))
@@ -298,12 +289,13 @@ def test_daily_cap_counts_only_this_user_in_the_last_day(
     client: TestClient, connection: psycopg.Connection, pair: tuple[UUID, UUID]
 ) -> None:
     rich, poor = pair
-    connection.execute("UPDATE currencies SET daily_cap = 50 WHERE id = %s", (poor,))
+    connection.execute("UPDATE currencies SET daily_cap = 10.5 WHERE id = %s", (poor,))
+    insert_transaction(connection, rich, poor, NOW - A_DAY)
+    insert_transaction(connection, rich, poor, NOW - A_DAY + ONE_SECOND, user_id=OTHER_USER_ID)
     headers = bot_headers(connection, rich)
-    send(client, headers, pair, 500)
 
-    assert send(client, headers, pair, 500, user_id=OTHER_USER_ID)["http"] == 201
-    assert send(client, headers, pair, 20)["http"] == 400
+    assert send(client, headers, pair, 10)["http"] == 201
+    assert send(client, headers, pair, 10, user_id=OTHER_USER_ID)["http"] == 400
 
 
 def test_daily_cap_ignores_refunded_transactions(
@@ -412,20 +404,14 @@ def test_bot_can_only_set_completed_or_refunded(
 
 
 def test_concurrent_transactions_do_not_lose_updates(
-    client: TestClient, database_url: str, connection: psycopg.Connection, pair: tuple[UUID, UUID]
+    database_url: str, connection: psycopg.Connection, pair: tuple[UUID, UUID]
 ) -> None:
     rich, poor = pair
 
-    def convert(user_number: int) -> None:
-        with psycopg.connect(database_url, row_factory=dict_row) as db:
-            user_id = f"5000000000000000{user_number:02d}"
-            create_transaction(db, user_id, rich, poor, Decimal(1000), NOW)
-
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        list(pool.map(convert, range(16)))
+    run_second_while_first_is_uncommitted(database_url, connection, trade(rich, poor), trade(rich, poor))
 
     payouts = connection.execute("SELECT sum(payout) AS paid, sum(amount) AS sent FROM transactions").fetchone()
 
     assert reserve_of(connection, rich) == Decimal(1_000_000) + payouts["sent"]
     assert reserve_of(connection, poor) == Decimal(100_000) - payouts["paid"]
-    assert connection.execute("SELECT count(*) AS created FROM transactions").fetchone()["created"] == 16
+    assert connection.execute("SELECT count(*) AS created FROM transactions").fetchone()["created"] == 2

@@ -13,7 +13,7 @@ from app.owners.routes import webhook_sender
 from app.webhooks.delivery import WebhookSender
 from app.webhooks.webhook_tests import TEST_LIFETIME
 from tests.bots.test_bot import bot_headers
-from tests.factories import NOW, OWNER_ID, UNKNOWN_ID, bot_of, log_in, reserve_of
+from tests.factories import NOW, OWNER_ID, UNKNOWN_ID, bot_of, create_transaction, log_in, reserve_of
 from tests.webhooks.receiver import BOX, HOOK_URL, Receiver, connect_webhook
 
 NIL_UUID = "00000000-0000-0000-0000-000000000000"
@@ -201,19 +201,12 @@ def test_a_test_lives_ten_minutes(tested: BotUnderTest) -> None:
 
     while_live = [tested.progress(test_id).status_code, tested.mark(test_id).status_code]
     tested.submit_at(test_id, JUST_EXPIRED)
+    expired_progress, expired_mark = tested.progress(test_id), tested.mark(test_id)
 
     assert TEST_LIFETIME == timedelta(minutes=10)
     assert while_live == [200, 200]
-    assert [tested.progress(test_id).status_code, tested.mark(test_id).status_code] == [404, 404]
-
-
-def test_an_expired_unmarked_test_cannot_be_marked(tested: BotUnderTest) -> None:
-    test_id = tested.start()
-    tested.submit_at(test_id, JUST_EXPIRED)
-
-    response = tested.mark(test_id)
-
-    assert (response.status_code, response.json()["message"]) == (404, "No transaction with that ID.")
+    assert expired_progress.status_code == 404
+    assert (expired_mark.status_code, expired_mark.json()["message"]) == (404, "No transaction with that ID.")
 
 
 def test_progress_is_a_404_for_an_unknown_test_and_for_another_bot(tested: BotUnderTest) -> None:
@@ -228,6 +221,8 @@ def test_progress_is_a_404_for_an_unknown_test_and_for_another_bot(tested: BotUn
 def test_a_test_is_never_listed_or_shown_as_a_transaction(tested: BotUnderTest) -> None:
     pending_id, marked_id = tested.start(), tested.start()
     tested.mark(marked_id, "Refunded")
+    real_pending = str(create_transaction(tested.connection, tested.rich, tested.poor, NOW, "Pending"))
+    real_reversed = str(create_transaction(tested.connection, tested.rich, tested.poor, NOW, "Reversed"))
 
     lists = [
         tested.client.get("/transactions/pending", headers=tested.token),
@@ -237,7 +232,12 @@ def test_a_test_is_never_listed_or_shown_as_a_transaction(tested: BotUnderTest) 
     ]
     details = [tested.client.get(f"/transactions/{test_id}") for test_id in (pending_id, marked_id)]
 
-    assert [response.json() for response in lists] == [[], [], [], []]
+    assert [[row["id"] for row in response.json()] for response in lists] == [
+        [real_pending],
+        [real_reversed],
+        [real_pending],
+        [real_reversed, real_pending],
+    ]
     assert [response.status_code for response in details] == [404, 404]
 
 

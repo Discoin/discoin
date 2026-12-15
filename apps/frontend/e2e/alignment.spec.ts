@@ -5,9 +5,9 @@ import { openNavDrawer, openOwnerReversalReview, openPage } from "./support.js";
 const SHARED_LINES = [
   ".ticker__item",
   ".data-table tbody tr",
-  ".secret-field__row",
   ".site-header__bar",
 ];
+const SECRET_LINE = ".secret-field__row";
 const DRAWER_LINES = [
   ".nav-drawer__head",
   ".nav-drawer__account",
@@ -69,29 +69,57 @@ function baselineSpreads(page: Page, lines: string[]) {
 async function expectSharedBaselines(page: Page, lines = SHARED_LINES) {
   await page.evaluate(() => document.fonts.ready);
 
+  for (const line of lines) {
+    await expect(page.locator(line), line).not.toHaveCount(0);
+  }
+
   for (const { line, spread } of await baselineSpreads(page, lines)) {
     expect(spread, line).toBeLessThanOrEqual(TOLERANCE_PX);
   }
 }
 
+async function showNewApiToken(page: Page) {
+  await page.getByRole("button", { name: "Regenerate API token" }).click();
+  await page.getByRole("button", { name: "Regenerate token" }).click();
+}
+
+const BASELINE_PAGES = [
+  "/",
+  "/transactions",
+  "/admin",
+  "/currency/OAT",
+  "/owner",
+];
+
 for (const width of [DESKTOP_WIDTH, PHONE_WIDTH]) {
-  test(`text on one line shares a baseline on every page and the reversal review at ${width}px`, async ({
+  for (const path of BASELINE_PAGES) {
+    test(`text on one line shares a baseline on ${path} at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await openPage(page, path);
+
+      await expectSharedBaselines(page);
+    });
+  }
+
+  test(`text on one line shares a baseline with a new API token at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
+    await openPage(page, "/owner");
+    await showNewApiToken(page);
 
-    for (const path of [
-      "/",
-      "/transactions",
-      "/admin",
-      "/currency/OAT",
-      "/owner",
-    ]) {
-      await openPage(page, path);
-      await expectSharedBaselines(page);
-    }
+    await expectSharedBaselines(page, [...SHARED_LINES, SECRET_LINE]);
+  });
 
+  test(`text on one line shares a baseline in the reversal review at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await openPage(page, "/owner");
     await openOwnerReversalReview(page);
+
     await expectSharedBaselines(page);
   });
 }

@@ -525,7 +525,7 @@ describe("removal", () => {
     expect(currency.enforcedBlocks).toBe(1);
   });
 
-  test("leak 13: a removed currency leaves every mock list and lookup and cancels its Pending transactions", async () => {
+  test("a removed currency leaves every mock list and lookup and cancels its Pending transactions", async () => {
     const api = createMockApi();
     await settle(api.removeCurrency(OATS.id));
 

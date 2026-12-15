@@ -4,7 +4,7 @@ import { NO_ANSWER_MESSAGE } from "../src/lib/useAction.js";
 import {
   boxOf,
   choosePickerOption,
-  expectWcagCompliance,
+  expectWcagComplianceInBothThemes,
   openPage,
   pageSidewaysOverflow,
   picker,
@@ -183,39 +183,37 @@ test("a save that never answers keeps the pickers busy and focusable", async ({
   await expect(page.getByRole("listbox")).toHaveCount(0);
 });
 
-for (const theme of ["light", "dark"] as const) {
-  test(`the deactivated currency with its list open meets WCAG 2.2 AA in the ${theme} theme`, async ({
-    page,
-  }) => {
-    await page.emulateMedia({ colorScheme: theme });
-    await startWithRenamesFindingCurrencyDeactivated(page);
-    await openPage(page, "/owner");
-    await renameSelectedCurrency(page);
-    await expect(page.getByText("OAT is inactive")).toBeVisible();
-    await picker(page, "Currency").click();
-    await expect(page.getByRole("listbox")).toBeVisible();
+test("the deactivated currency with its list open meets WCAG 2.2 AA in both themes", async ({
+  page,
+}) => {
+  await startWithRenamesFindingCurrencyDeactivated(page);
+  await openPage(page, "/owner");
+  await renameSelectedCurrency(page);
+  await expect(page.getByText("OAT is inactive")).toBeVisible();
+  await picker(page, "Currency").click();
+  await expect(page.getByRole("listbox")).toBeVisible();
 
-    await expectWcagCompliance(page);
-  });
+  await expectWcagComplianceInBothThemes(page);
+});
 
-  test(`busy pickers during a save meet WCAG 2.2 AA in the ${theme} theme`, async ({
-    page,
-  }) => {
-    await page.emulateMedia({ colorScheme: theme });
-    await startWithStalledRenames(page);
-    await openPage(page, "/owner");
-    await renameSelectedCurrency(page);
-    await expect(picker(page, "Bot")).toHaveAttribute("aria-disabled", "true");
+test("busy pickers during a save meet WCAG 2.2 AA in both themes", async ({
+  page,
+}) => {
+  await startWithStalledRenames(page);
+  await openPage(page, "/owner");
+  await renameSelectedCurrency(page);
+  await expect(picker(page, "Bot")).toHaveAttribute("aria-disabled", "true");
 
-    await expectWcagCompliance(page);
-  });
-}
+  await expectWcagComplianceInBothThemes(page);
+});
 
 test("each option is at least 24 by 24 px", async ({ page }) => {
   await openPage(page, "/owner");
   await picker(page, "Currency").click();
+  const options = page.getByRole("option");
+  await expect(options).toHaveCount(2);
 
-  for (const option of await page.getByRole("option").all()) {
+  for (const option of await options.all()) {
     const box = await boxOf(option);
     expect(box.width).toBeGreaterThanOrEqual(24);
     expect(box.height).toBeGreaterThanOrEqual(24);

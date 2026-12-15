@@ -21,18 +21,45 @@ const WCAG_22_AA_TAGS = [
   "wcag22aa",
 ];
 
-export async function expectWcagCompliance(page: Page): Promise<void> {
+const COLOR_SCHEMES = ["light", "dark"] as const;
+
+async function wcagViolations(page: Page) {
   await page.evaluate(() => document.fonts.ready);
 
   const results = await new AxeBuilder({ page })
     .withTags(WCAG_22_AA_TAGS)
     .analyze();
 
-  expect(results.violations).toEqual([]);
+  return results.violations;
 }
 
-const LOADING_PLACEHOLDERS =
-  ".loadable__loading:not(.specimen *), .site-header__ticker-note";
+export async function expectWcagCompliance(page: Page): Promise<void> {
+  expect(await wcagViolations(page)).toEqual([]);
+}
+
+async function finishColorTransitions(page: Page): Promise<void> {
+  await page.evaluate(() =>
+    Promise.allSettled(
+      document
+        .getAnimations()
+        .filter((animation) => animation instanceof CSSTransition)
+        .map((transition) => transition.finished),
+    ),
+  );
+}
+
+export async function expectWcagComplianceInBothThemes(
+  page: Page,
+): Promise<void> {
+  for (const colorScheme of COLOR_SCHEMES) {
+    await page.emulateMedia({ colorScheme });
+    await finishColorTransitions(page);
+
+    expect.soft(await wcagViolations(page), `${colorScheme} theme`).toEqual([]);
+  }
+}
+
+const LOADING_PLACEHOLDERS = ".loadable__loading, .site-header__ticker-note";
 
 export async function waitForData(page: Page): Promise<void> {
   await expect(page.locator(LOADING_PLACEHOLDERS)).toHaveCount(0);
@@ -119,6 +146,7 @@ export function startWithRenamesLosingConnection(page: Page): Promise<void> {
 export async function openPage(page: Page, path: string): Promise<void> {
   await page.goto(path);
   await waitForData(page);
+  await page.evaluate(() => document.fonts.ready);
 }
 
 export function picker(page: Page, label: string): Locator {

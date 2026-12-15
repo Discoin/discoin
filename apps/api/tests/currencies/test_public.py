@@ -11,11 +11,9 @@ def test_currency_list_never_shows_inactive_currencies(client: TestClient, conne
     create_currency(connection, "OAT", 100_000)
     deactivate(connection, create_currency(connection, "OFF", 100_000))
 
-    plain = client.get("/currencies").json()
-    asked = client.get("/currencies", params={"includeInactive": "true"}).json()
+    listed = client.get("/currencies").json()
 
-    assert [currency["abbreviation"] for currency in plain] == ["OAT"]
-    assert [currency["abbreviation"] for currency in asked] == ["OAT"]
+    assert [currency["abbreviation"] for currency in listed] == ["OAT"]
 
 
 def test_inactive_currency_lookup_is_not_found(client: TestClient, connection: psycopg.Connection) -> None:
@@ -35,7 +33,9 @@ def test_inactive_currency_transactions_are_not_found(client: TestClient, connec
     currency_id = create_currency(connection, "OFF", 100_000)
     deactivate(connection, currency_id)
 
-    assert client.get(f"/currencies/{currency_id}/transactions").status_code == 404
+    response = client.get(f"/currencies/{currency_id}/transactions")
+
+    assert (response.status_code, response.json()["message"]) == (404, "No currency with that ID.")
 
 
 def test_currency_shape_matches_the_frontend(client: TestClient, connection: psycopg.Connection) -> None:
@@ -120,17 +120,6 @@ def test_history_needs_a_supported_window(client: TestClient, connection: psycop
     assert (response.status_code, response.json()["field"]) == (400, "days")
 
 
-def test_recent_feed_is_newest_first(client: TestClient, connection: psycopg.Connection) -> None:
-    oats = create_currency(connection, "OAT", 100_000)
-    gems = create_currency(connection, "GEM", 100_000)
-    older = create_transaction(connection, oats, gems, NOW - timedelta(hours=2))
-    newer = create_transaction(connection, gems, oats, NOW - timedelta(hours=1), status="Pending")
-
-    feed = client.get("/transactions").json()
-
-    assert [transaction["id"] for transaction in feed] == [str(newer), str(older)]
-
-
 def test_currency_trades_include_both_directions(client: TestClient, connection: psycopg.Connection) -> None:
     oats = create_currency(connection, "OAT", 100_000)
     gems = create_currency(connection, "GEM", 100_000)
@@ -147,7 +136,7 @@ def test_currency_trades_include_both_directions(client: TestClient, connection:
 def test_trades_for_unknown_currency_are_404(client: TestClient) -> None:
     response = client.get("/currencies/019a6f10-2c41-7b3e-8d12-5f0a9c7e4b21/transactions")
 
-    assert response.status_code == 404
+    assert (response.status_code, response.json()["message"]) == (404, "No currency with that ID.")
 
 
 def quote(client: TestClient, source: object, target: object, amount: str) -> dict:

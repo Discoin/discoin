@@ -25,6 +25,7 @@ class InvalidSettingError(RuntimeError):
 @dataclass(frozen=True)
 class Settings:
     database_url: str
+    redis_url: str
     first_admin_ids: tuple[str, ...]
     discord_client_id: str
     discord_client_secret: str
@@ -42,6 +43,7 @@ class Settings:
     def from_environment(cls) -> Settings:
         return cls(
             database_url=require_environment_variable("DATABASE_URL"),
+            redis_url=require_environment_variable("REDIS_URL"),
             first_admin_ids=require_discord_id_list(FIRST_ADMIN_IDS),
             discord_client_id=require_environment_variable("DISCORD_CLIENT_ID"),
             discord_client_secret=require_environment_variable("DISCORD_CLIENT_SECRET"),

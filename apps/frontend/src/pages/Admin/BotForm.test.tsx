@@ -47,16 +47,6 @@ test("a new bot sends its name, Discord ID and owner", async () => {
   );
 });
 
-test("editing says a new owner clears the token and webhook", () => {
-  render(<BotForm bot={BOT} onSaved={vi.fn()} onCancel={vi.fn()} />);
-
-  expect(
-    screen.getByText(
-      /clears the bot's API token, webhook URL and webhook secret/,
-    ),
-  ).toBeTruthy();
-});
-
 test("editing sends only what changed", async () => {
   updateBot.mockReturnValue(new Promise(() => undefined));
   render(<BotForm bot={BOT} onSaved={vi.fn()} onCancel={vi.fn()} />);

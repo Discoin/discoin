@@ -7,7 +7,7 @@ Preact and Vite. Run tasks through nx from the repo root, like `npx nx run front
 Every Vite command needs `--mode http` or `--mode mock`, and the app refuses to load with any other mode.
 
 - `http` talks to the real API at `/api`. The dev and preview servers proxy `/api` to `http://localhost:8000`, and nginx does the same in Docker.
-- `mock` uses the in-memory API in `src/mocks`, which follows the same contract.
+- `mock` uses the in-memory API in `src/mocks`, which follows the same contract. It answers after `VITE_MOCK_LATENCY_MS`, which has no default: `.env.mock` sets 300 for `dev`, `test` and `build:mock`, and the Playwright web server sets 20 for the e2e build.
 
 | Script | Mode | What it does |
 | --- | --- | --- |

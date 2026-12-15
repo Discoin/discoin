@@ -116,20 +116,12 @@ def test_an_item_is_a_bot_transaction_with_amounts_as_numbers(exchange: Exchange
     ]
 
 
-def test_marking_answers_with_no_body_and_takes_the_item_off_the_list(exchange: Exchange) -> None:
-    transaction = exchange.add("Reversed")
+def test_each_bot_marks_its_own_side_only(exchange: Exchange) -> None:
+    transaction = exchange.add("Cancelled")
 
     marked = exchange.mark(exchange.receiver, transaction)
 
     assert (marked.status_code, marked.content) == (204, b"")
-    assert exchange.undone_ids(exchange.receiver) == []
-
-
-def test_each_bot_marks_its_own_side_only(exchange: Exchange) -> None:
-    transaction = exchange.add("Cancelled")
-
-    exchange.mark(exchange.receiver, transaction)
-
     assert exchange.undone_ids(exchange.receiver) == []
     assert exchange.undone_ids(exchange.sender) == [transaction]
     assert exchange.handled_times(transaction) == {"receiver_handled_at": NOW, "sender_handled_at": None}
@@ -239,13 +231,15 @@ def test_marking_each_batch_drains_the_list(exchange: Exchange) -> None:
     undone = [exchange.add("Reversed", NOW + timedelta(minutes=minute)) for minute in range(3)]
     batches = []
 
-    while batch := exchange.undone_ids(exchange.receiver, limit=2):
+    for _ in range(2):
+        batch = exchange.undone_ids(exchange.receiver, limit=2)
         batches.append(batch)
 
         for transaction in batch:
             exchange.mark(exchange.receiver, transaction)
 
     assert batches == [undone[:2], undone[2:]]
+    assert exchange.undone_ids(exchange.receiver, limit=2) == []
 
 
 def test_an_unmarked_item_comes_first_on_every_call(exchange: Exchange) -> None:
@@ -355,15 +349,18 @@ def test_a_delivered_or_handled_event_does_not_hide_the_item(
         delivered = [request.read() for request in receiver.requests]
     else:
         delivered = client.post("/events/claim", headers=exchange.receiver).json()["events"]
-        for event in delivered:
-            client.post(f"/events/{event['id']}/result", headers=exchange.receiver, json={"handled": True})
+        reported = [
+            client.post(f"/events/{event['id']}/result", headers=exchange.receiver, json={"handled": True}).status_code
+            for event in delivered
+        ]
+        assert reported == [204, 204]
 
     assert len(delivered) == 2
     assert exchange.undone_ids(exchange.receiver) == [created]
     assert exchange.undone_ids(exchange.sender) == [created]
 
 
-def test_the_new_routes_leave_the_other_transaction_routes_reachable(exchange: Exchange, client: TestClient) -> None:
+def test_the_undone_routes_leave_the_other_transaction_routes_reachable(exchange: Exchange, client: TestClient) -> None:
     pending = exchange.add("Pending")
     undone = exchange.add("Reversed")
 

@@ -16,11 +16,25 @@ services:
       retries: 5
       start_period: 5s
 
+  redis:
+    image: redis:latest
+    healthcheck:
+      test:
+        - CMD
+        - redis-cli
+        - ping
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
   api:
     build:
       context: ./apps/api
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-discoin}:${POSTGRES_PASSWORD:-discoin}@db:5432/${POSTGRES_DB:-discoin}
+      REDIS_URL: redis://redis:6379/0
+      FORWARDED_ALLOW_IPS: "*"
       FIRST_ADMIN_IDS: ${FIRST_ADMIN_IDS:?Set FIRST_ADMIN_IDS in .env to the Discord user IDs of the first admins, comma separated}
       DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:?Set DISCORD_CLIENT_ID in .env from the Discord developer portal}
       DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:?Set DISCORD_CLIENT_SECRET in .env from the Discord developer portal}
@@ -29,6 +43,8 @@ services:
       WEBHOOK_SECRET_KEY: ${WEBHOOK_SECRET_KEY:?Set WEBHOOK_SECRET_KEY in .env to 32 random bytes in base64}
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     healthcheck:
       test:

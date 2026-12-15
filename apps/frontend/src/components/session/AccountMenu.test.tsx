@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/preact";
-import { expect, test, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
+import { afterEach, expect, test, vi } from "vitest";
 
 import type { CurrentUser } from "../../api/types.js";
 import { AccountMenu } from "./AccountMenu.jsx";
@@ -22,6 +22,8 @@ vi.mock("../../api/client.js", () => ({
   LOGIN_PATH: "/api/auth/discord/login",
   api: { getMe: () => Promise.resolve(USER) },
 }));
+
+afterEach(cleanup);
 
 async function renderAvatar(): Promise<HTMLImageElement> {
   const { container } = render(
