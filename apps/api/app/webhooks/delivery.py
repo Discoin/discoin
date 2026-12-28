@@ -28,6 +28,16 @@ EVENTS = {
     "resend": "transaction.created",
     "cancelled": "transaction.cancelled",
     "reversed": "transaction.reversed",
+    "sent.completed": "transaction.sent.completed",
+    "sent.cancelled": "transaction.sent.cancelled",
+    "sent.refunded": "transaction.sent.refunded",
+    "sent.reversed": "transaction.sent.reversed",
+}
+SENT_EVENTS = {
+    "Completed": "sent.completed",
+    "Cancelled": "sent.cancelled",
+    "Refunded": "sent.refunded",
+    "Reversed": "sent.reversed",
 }
 
 
@@ -82,17 +92,17 @@ def enqueue_webhook(
     if trigger is not None:
         payload["triggeredBy"] = trigger.as_json()
 
-    receiver = db.execute(
-        "SELECT bot_id FROM currencies WHERE id = %s AND removed_at IS NULL AND bot_id IS NOT NULL",
-        (transaction["to_currency_id"],),
+    currency_id = transaction["from_currency_id" if event in SENT_EVENTS.values() else "to_currency_id"]
+    recipient = db.execute(
+        "SELECT bot_id FROM currencies WHERE id = %s AND removed_at IS NULL AND bot_id IS NOT NULL", (currency_id,)
     ).fetchone()
-    if receiver is None:
+    if recipient is None:
         return
 
-    lock_feed(db, receiver["bot_id"])
+    lock_feed(db, recipient["bot_id"])
 
-    if not has_webhook_url(db, receiver["bot_id"]):
-        add_event(db, receiver["bot_id"], payload, now)
+    if not has_webhook_url(db, recipient["bot_id"]):
+        add_event(db, recipient["bot_id"], payload, now)
 
         return
 
@@ -101,8 +111,14 @@ def enqueue_webhook(
         INSERT INTO webhook_deliveries (transaction_id, currency_id, event, payload, next_attempt_at)
         VALUES (%s, %s, %s, %s, %s)
         """,
-        (transaction["id"], transaction["to_currency_id"], event, Jsonb(payload), now),
+        (transaction["id"], currency_id, event, Jsonb(payload), now),
     )
+
+
+def enqueue_sender_webhook(
+    db: Connection[DictRow], transaction: dict[str, Any], now: datetime, trigger: Trigger | None = None
+) -> None:
+    enqueue_webhook(db, transaction, SENT_EVENTS[transaction["status"]], now, trigger)
 
 
 def has_webhook_url(db: Connection[DictRow], bot_id: UUID) -> bool:

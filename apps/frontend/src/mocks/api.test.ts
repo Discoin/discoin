@@ -102,6 +102,11 @@ describe("owner settings", () => {
       call: (api: DiscoinApi) => api.setDailyCap(OATS.id, Number.NaN),
       status: 400,
     },
+    {
+      field: "dailyOutgoingCap",
+      call: (api: DiscoinApi) => api.setDailyOutgoingCap(OATS.id, Number.NaN),
+      status: 400,
+    },
   ])(
     "a bad $field is refused with a $status on its field",
     async ({ call, field, status }) => {
@@ -126,18 +131,60 @@ describe("owner settings", () => {
 
     expect(before).toEqual({
       hasApiToken: false,
+      hasTestToken: false,
       hasWebhookSecret: false,
       webhookUrl: null,
+      exchangesPaused: false,
     });
     expect(error.field).toBe("webhookUrl");
     expect(after).toEqual({
       hasApiToken: true,
+      hasTestToken: false,
       hasWebhookSecret: true,
       webhookUrl: "https://bot.example.com/hook",
+      exchangesPaused: false,
     });
     expect(await settle(api.getCurrencySettings(OATS.id))).toEqual({
       dailyCap: 5_000,
+      dailyOutgoingCap: 2_500,
     });
+  });
+
+  test("a paused bot's currency refuses quotes until the owner resumes", async () => {
+    const api = createMockApi();
+    await settle(api.pauseExchanges(OAT_BOT_ID));
+    const refused = await apiErrorOf(api.getQuote(PEBBLES.id, OATS.id, 1_000));
+    await settle(api.resumeExchanges(OAT_BOT_ID));
+    const payout = await settle(api.getQuote(PEBBLES.id, OATS.id, 1_000));
+
+    expect([refused.status, refused.field, refused.message]).toEqual([
+      400,
+      "toCurrencyId",
+      "OAT is paused by its bot owner, so it can't be converted right now.",
+    ]);
+    expect(payout).toBeGreaterThan(0);
+  });
+
+  test("a test transaction is settled once and never listed as a real one", async () => {
+    const api = createMockApi();
+    const [pending] = await settle(api.listTestTransactions(OAT_BOT_ID));
+
+    const settled = await settle(
+      api.settleTestTransaction(OAT_BOT_ID, pending.id, "Refunded"),
+    );
+    const again = await apiErrorOf(
+      api.settleTestTransaction(OAT_BOT_ID, pending.id, "Completed"),
+    );
+    const recent = await settle(api.listRecentTransactions());
+
+    expect(settled.status).toBe("Refunded");
+    expect([again.status, again.field]).toEqual([400, "status"]);
+    expect(await settle(api.listTestTransactions(OAT_BOT_ID))).toEqual([
+      settled,
+    ]);
+    expect(recent.map((transaction) => transaction.id)).not.toContain(
+      pending.id,
+    );
   });
 
   test("owner writes on an inactive currency are refused on the currency", async () => {
@@ -153,6 +200,8 @@ describe("owner settings", () => {
       ),
       await apiErrorOf(api.setDailyCap(OATS.id, 10)),
       await apiErrorOf(api.removeDailyCap(OATS.id)),
+      await apiErrorOf(api.setDailyOutgoingCap(OATS.id, 10)),
+      await apiErrorOf(api.removeDailyOutgoingCap(OATS.id)),
     ];
     const settings = await settle(api.getCurrencySettings(OATS.id));
 
@@ -164,7 +213,7 @@ describe("owner settings", () => {
       ]);
     }
 
-    expect(settings).toEqual({ dailyCap: 5_000 });
+    expect(settings).toEqual({ dailyCap: 5_000, dailyOutgoingCap: 2_500 });
   });
 
   test("the owner's bots come in name order with currencies in abbreviation order", async () => {

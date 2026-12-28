@@ -71,15 +71,21 @@ def remove_bot(db: Connection[DictRow], bot_id: UUID, now: datetime) -> None:
     retire_currencies(db, currency_ids, now)
     drop_pending_deliveries(db, bot_id, BOT_REMOVED)
     clear_feed(db, bot_id)
-    # Clearing the unique token column blocks foreign key checks on this bot row, so it runs after every other lock.
-    db.execute("UPDATE bots SET api_token_hash = NULL, removed_at = %s WHERE id = %s", (now, bot_id))
+    # Clearing the unique token columns blocks foreign key checks on this bot row, so it runs after every other lock.
+    db.execute(
+        "UPDATE bots SET api_token_hash = NULL, test_token_hash = NULL, removed_at = %s WHERE id = %s", (now, bot_id)
+    )
 
 
 def revoke_credentials(db: Connection[DictRow], bot_id: UUID, reason: str) -> None:
     # Holding the bot's currencies makes every trade that could queue one of its webhooks finish before the drop.
     lock_exchange_sides(db, set(live_currency_ids(db, bot_id)))
     db.execute(
-        "UPDATE bots SET api_token_hash = NULL, webhook_url = NULL, webhook_secret_sealed = NULL WHERE id = %s",
+        """
+        UPDATE bots
+        SET api_token_hash = NULL, test_token_hash = NULL, webhook_url = NULL, webhook_secret_sealed = NULL
+        WHERE id = %s
+        """,
         (bot_id,),
     )
     drop_pending_deliveries(db, bot_id, reason)

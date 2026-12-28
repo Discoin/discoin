@@ -28,9 +28,15 @@ const api = vi.hoisted(() => ({
   botBlocks: vi.fn(),
   updateCurrencyDetails: vi.fn(),
   setDailyCap: vi.fn(),
+  setDailyOutgoingCap: vi.fn(),
   regenerateApiToken: vi.fn(),
+  regenerateTestToken: vi.fn(),
+  listTestTransactions: vi.fn(),
+  settleTestTransaction: vi.fn(),
   generateWebhookSecret: vi.fn(),
   startWebhookTest: vi.fn(),
+  pauseExchanges: vi.fn(),
+  resumeExchanges: vi.fn(),
   listBlocks: vi.fn(),
 }));
 
@@ -135,18 +141,25 @@ beforeEach(() => {
   api.getBotSettings.mockImplementation((botId: string) =>
     Promise.resolve({
       hasApiToken: true,
+      hasTestToken: false,
       hasWebhookSecret: true,
       webhookUrl: `https://${botId}.example.com/hook`,
+      exchangesPaused: false,
     }),
   );
   api.getCurrencySettings.mockImplementation((currencyId: string) =>
-    Promise.resolve({ dailyCap: currencyId === "oat" ? 5000 : null }),
+    Promise.resolve({
+      dailyCap: currencyId === "oat" ? 5000 : null,
+      dailyOutgoingCap: currencyId === "oat" ? 2500 : null,
+    }),
   );
   api.listPendingTransactions.mockImplementation((botId: string) =>
     Promise.resolve(PENDING[botId]),
   );
   api.listBlocks.mockResolvedValue([]);
   api.regenerateApiToken.mockResolvedValue("dsc_newtoken");
+  api.regenerateTestToken.mockResolvedValue("dsc_test_newtoken");
+  api.listTestTransactions.mockResolvedValue([]);
   api.generateWebhookSecret.mockResolvedValue("whsec_newsecret");
   api.botBlocks.mockImplementation(blockListOf);
   api.updateCurrencyDetails.mockImplementation(
@@ -304,9 +317,11 @@ test("each section shows its own loading state for the new selection only", asyn
 
   choose("Currency", SCRAP_OPTION);
 
-  expect(await screen.findByText("Loading the daily cap")).toBeTruthy();
+  expect(
+    await screen.findByText("Loading the incoming daily cap"),
+  ).toBeTruthy();
   expect(screen.queryByText("Loading the webhook")).toBeNull();
-  expect(screen.queryByLabelText("Daily cap per user")).toBeNull();
+  expect(screen.queryByLabelText("Incoming daily cap per user")).toBeNull();
 });
 
 test("a failed section shows its error with a retry, never defaults", async () => {
@@ -329,8 +344,15 @@ test.each([
   { form: "bot", field: () => webhookField(), listed: "Webhook URL" },
   {
     form: "currency",
-    field: () => screen.getByLabelText<HTMLInputElement>("Daily cap per user"),
-    listed: "Daily cap",
+    field: () =>
+      screen.getByLabelText<HTMLInputElement>("Incoming daily cap per user"),
+    listed: "Incoming daily cap",
+  },
+  {
+    form: "outgoing cap",
+    field: () =>
+      screen.getByLabelText<HTMLInputElement>("Outgoing daily cap per user"),
+    listed: "Outgoing daily cap",
   },
 ])(
   "an unsaved $form form asks before a bot switch and names what it discards",
@@ -429,7 +451,7 @@ test("a currency deactivated while selected stays selected with a message", asyn
   await renameFindingItDeactivated(OATS);
 
   expect(screen.queryByLabelText("Currency name")).toBeNull();
-  expect(screen.queryByLabelText("Daily cap per user")).toBeNull();
+  expect(screen.queryByLabelText("Incoming daily cap per user")).toBeNull();
   expect(group(/^Currency/).textContent).toContain(
     "stay hidden here until an admin reactivates it",
   );
@@ -443,13 +465,29 @@ test("a daily cap refused because the currency became inactive shows the inactiv
   await renderPage();
   api.setDailyCap.mockRejectedValueOnce(inactiveRefusal(OATS));
 
-  typeInto(screen.getByLabelText("Daily cap per user"), "250");
-  fireEvent.click(screen.getByRole("button", { name: "Save daily cap" }));
+  typeInto(screen.getByLabelText("Incoming daily cap per user"), "250");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Save incoming daily cap" }),
+  );
 
   expect(await screen.findByText("OAT is inactive")).toBeTruthy();
   expect(document.activeElement?.textContent).toContain("OAT is inactive");
   expect(within(picker("Currency")).getByText("Inactive")).toBeTruthy();
-  expect(screen.queryByLabelText("Daily cap per user")).toBeNull();
+  expect(screen.queryByLabelText("Incoming daily cap per user")).toBeNull();
+});
+
+test("saving the outgoing daily cap leaves the incoming one alone", async () => {
+  await renderPage();
+
+  typeInto(screen.getByLabelText("Outgoing daily cap per user"), "250");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Save outgoing daily cap" }),
+  );
+
+  await waitFor(() =>
+    expect(api.setDailyOutgoingCap).toHaveBeenCalledWith("oat", 250),
+  );
+  expect(api.setDailyCap).not.toHaveBeenCalled();
 });
 
 test("a new abbreviation or a deactivation reloads the pending list", async () => {
@@ -579,6 +617,76 @@ test.each([
   },
 );
 
+test("creating the test token shows it once and leaves the API token alone", async () => {
+  await renderPage();
+
+  fireEvent.click(screen.getByRole("button", { name: "Create test token" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: /^Show\s?Test token$/ }),
+  );
+
+  expect(screen.getByText("dsc_test_newtoken")).toBeTruthy();
+  expect(api.regenerateTestToken).toHaveBeenCalledWith("harvest");
+  expect(api.regenerateApiToken).not.toHaveBeenCalled();
+});
+
+const TEST_ID = "019a7c3e-0000-7000-8000-00000000c001";
+
+function testTransactionsTable() {
+  return screen.findByRole("table", { name: "Test transactions" });
+}
+
+test.each([
+  { button: "Complete", status: "Completed" },
+  { button: "Refund", status: "Refunded" },
+  { button: "Cancel", status: "Cancelled" },
+])(
+  "$button settles a test transaction and updates its row",
+  async ({ button, status }) => {
+    const sent = pendingInto(TEST_ID, TICKETS);
+    api.listTestTransactions.mockResolvedValue([sent]);
+    api.settleTestTransaction.mockResolvedValue({
+      ...sent,
+      status,
+      handledAt: "2026-11-12T22:45:00Z",
+    });
+    await renderPage();
+    const table = await testTransactionsTable();
+
+    fireEvent.click(
+      within(table).getByRole("button", {
+        name: new RegExp(`^${button}\\s?test transaction 00c001$`),
+      }),
+    );
+
+    expect(await within(table).findByText(status)).toBeTruthy();
+    expect(within(table).queryByRole("button")).toBeNull();
+    expect(within(table).queryByRole("link")).toBeNull();
+    expect(api.settleTestTransaction).toHaveBeenCalledWith(
+      "harvest",
+      TEST_ID,
+      status,
+    );
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Test transactions" }),
+    );
+  },
+);
+
+test("Refresh shows a test transaction sent after the page loaded", async () => {
+  await renderPage();
+  expect(screen.getByText("No test transactions yet")).toBeTruthy();
+  api.listTestTransactions.mockResolvedValue([pendingInto(TEST_ID, TICKETS)]);
+
+  fireEvent.click(
+    screen.getByRole("button", { name: /^Refresh\s?test transactions$/ }),
+  );
+
+  expect(
+    within(await testTransactionsTable()).getByText("00c001"),
+  ).toBeTruthy();
+});
+
 test("one bot hides the bot picker and names the bot in its heading", async () => {
   api.listOwnedBots.mockResolvedValue([HARVEST]);
   await renderPage();
@@ -664,8 +772,10 @@ test.each([
   async ({ webhookUrl, button }) => {
     api.getBotSettings.mockResolvedValue({
       hasApiToken: true,
+      hasTestToken: false,
       hasWebhookSecret: true,
       webhookUrl,
+      exchangesPaused: false,
     });
     api.startWebhookTest.mockReturnValue(never());
     await renderPage();
@@ -678,6 +788,26 @@ test.each([
     expect(api.startWebhookTest).toHaveBeenCalledWith("harvest");
   },
 );
+
+test("pausing and resuming exchanges changes the state text and the button", async () => {
+  api.pauseExchanges.mockResolvedValue(undefined);
+  api.resumeExchanges.mockResolvedValue(undefined);
+  await renderPage();
+  const panel = within(group(/^Exchanges$/));
+  const runningAtFirst = panel.queryByText("Exchanges are running.");
+
+  fireEvent.click(panel.getByRole("button", { name: "Pause exchanges" }));
+  const pausedText = await panel.findByText("Exchanges are paused.");
+  fireEvent.click(
+    await panel.findByRole("button", { name: "Resume exchanges" }),
+  );
+  const resumedText = await panel.findByText("Exchanges are running.");
+
+  expect([runningAtFirst, pausedText, resumedText]).not.toContain(null);
+  expect(panel.getByRole("button", { name: "Pause exchanges" })).toBeTruthy();
+  expect(api.pauseExchanges.mock.calls).toEqual([["harvest"]]);
+  expect(api.resumeExchanges.mock.calls).toEqual([["harvest"]]);
+});
 
 test("the webhook field says a URL switches the event feed off", async () => {
   await renderPage();

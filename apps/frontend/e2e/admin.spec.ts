@@ -201,7 +201,7 @@ test("editing a bot's owner says the token and webhook are cleared", async ({
   const owner = dialog.getByLabel("Owner ID");
 
   await expect(owner).toHaveAccessibleDescription(
-    /clears the bot's API token, webhook URL and webhook secret/,
+    /clears the bot's API token, test token, webhook URL and webhook secret/,
   );
   await owner.fill(OTHER_USER_ID);
   await dialog.getByRole("button", { name: "Save bot" }).click();

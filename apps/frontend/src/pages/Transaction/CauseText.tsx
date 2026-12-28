@@ -6,7 +6,8 @@ import type {
   TransactionCause,
 } from "../../api/types.js";
 
-const NO_BLOCK = "Not caused by a block. The reason isn't recorded.";
+const NO_BLOCK =
+  "Not caused by a block. The exact reason isn't recorded. A Pending transaction is cancelled when the receiving bot doesn't settle it within 24 hours, or when an admin deactivates or removes a currency or bot.";
 const SITE_WIDE = "Blocked site wide by Discoin admins.";
 const STATE_NOTES: Partial<Record<BlockState, string>> = {
   lifted: "This block has since been lifted.",

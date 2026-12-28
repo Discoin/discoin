@@ -9,6 +9,7 @@ import { currencyValue } from "../../lib/exchange.js";
 import { formatValue } from "../../lib/format.js";
 import { useRequest } from "../../lib/useRequest.js";
 import { DailyCapForm } from "./DailyCapForm.jsx";
+import { DAILY_CAPS } from "./dailyCaps.js";
 import { DetailsForm } from "./DetailsForm.jsx";
 
 interface CurrencySectionsProps {
@@ -64,26 +65,30 @@ export function CurrencySections({
           ]}
         />
       </Panel>
-      <Panel
-        id="cap"
-        level={3}
-        title="Daily cap"
-        description="The most one user can receive in this currency over 24 hours."
-      >
-        <Loadable
-          state={settings.state}
-          label="the daily cap"
-          onRetry={settings.reload}
+      {DAILY_CAPS.map((dailyCap) => (
+        <Panel
+          key={dailyCap.field}
+          id={dailyCap.field}
+          level={3}
+          title={dailyCap.name}
+          description={dailyCap.description}
         >
-          {(loaded) => (
-            <DailyCapForm
-              currency={currency}
-              initialCap={loaded.dailyCap}
-              onDeactivated={markDeactivated}
-            />
-          )}
-        </Loadable>
-      </Panel>
+          <Loadable
+            state={settings.state}
+            label={`the ${dailyCap.name.toLowerCase()}`}
+            onRetry={settings.reload}
+          >
+            {(loaded) => (
+              <DailyCapForm
+                dailyCap={dailyCap}
+                currency={currency}
+                initialCap={loaded[dailyCap.field]}
+                onDeactivated={markDeactivated}
+              />
+            )}
+          </Loadable>
+        </Panel>
+      ))}
     </div>
   );
 }

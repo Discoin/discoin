@@ -7,7 +7,7 @@ from psycopg import Connection
 from psycopg.rows import DictRow
 from pydantic import StrictBool
 
-from app.bots.tokens import CallingBotId
+from app.bots.tokens import Caller, CallingBot
 from app.core.database import Database, Now
 from app.core.errors import ApiError, not_found
 from app.core.models import CamelModel
@@ -35,21 +35,27 @@ class EventResult(CamelModel):
     handled: StrictBool
 
 
-def feed_bot_id(bot: CallingBotId, db: Database) -> UUID:
-    row = db.execute("SELECT webhook_url FROM bots WHERE id = %s", (bot,)).fetchone()
+def find_feed_reader(caller: Caller, db: Database) -> CallingBot:
+    if caller.uses_test_token:
+        return caller
+
+    row = db.execute("SELECT webhook_url FROM bots WHERE id = %s", (caller.id,)).fetchone()
     if row["webhook_url"] is not None:
         raise ApiError(409, EVENTS_GO_TO_THE_WEBHOOK)
 
-    return bot
+    return caller
 
 
-FeedBotId = Annotated[UUID, Depends(feed_bot_id)]
+FeedReader = Annotated[CallingBot, Depends(find_feed_reader)]
 
 
 @router.post("/claim")
-def claim_events(bot: FeedBotId, db: Database, now: Now, limit: str | None = None) -> EventBatch:
+def claim_events(reader: FeedReader, db: Database, now: Now, limit: str | None = None) -> EventBatch:
     batch_size = MAX_EVENTS if limit is None else checked_limit(limit)
-    due = {"bot_id": bot, "now": now, "last_try": LAST_TRY}
+    if reader.uses_test_token:
+        return EventBatch(events=[])
+
+    due = {"bot_id": reader.id, "now": now, "last_try": LAST_TRY}
     bury_events_out_of_tries(db, due)
     claimed = db.execute(
         """
@@ -95,8 +101,11 @@ def bury_events_out_of_tries(db: Connection[DictRow], due: dict[str, Any]) -> No
 
 
 @router.post("/{event_id}/result", status_code=204)
-def report_event_result(event_id: int, body: EventResult, bot: FeedBotId, db: Database, now: Now) -> None:
-    event = lock_claimed_event(db, bot, event_id)
+def report_event_result(event_id: int, body: EventResult, reader: FeedReader, db: Database, now: Now) -> None:
+    if reader.uses_test_token:
+        raise not_found("event")
+
+    event = lock_claimed_event(db, reader.id, event_id)
 
     if body.handled:
         set_state(db, event, "handled")

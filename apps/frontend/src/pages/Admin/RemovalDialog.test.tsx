@@ -49,7 +49,9 @@ test("a bot removal lists its currencies, the counts and what stops working", as
   expect(screen.getByText("PBL (Pebbles)")).toBeTruthy();
   expect(screen.getByText(/3 transactions still Pending/)).toBeTruthy();
   expect(screen.getByText("2 blocks will stop being enforced.")).toBeTruthy();
-  expect(screen.getByText(/API token and webhook stop working/)).toBeTruthy();
+  expect(
+    screen.getByText(/API token, test token and webhook stop working/),
+  ).toBeTruthy();
   expect(screen.getByText(/shows as removed/)).toBeTruthy();
   expect(screen.getByText("This can't be undone")).toBeTruthy();
 });

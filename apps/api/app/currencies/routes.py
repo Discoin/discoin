@@ -11,7 +11,7 @@ from app.currencies.queries import (
     list_active_currencies,
     reserve_history,
 )
-from app.transactions.exchange import checked_payout, load_exchange_side
+from app.transactions.exchange import checked_payout, load_exchange_side, require_not_paused
 
 router = APIRouter(tags=["currencies"])
 
@@ -40,5 +40,7 @@ def get_quote(
 ) -> Quote:
     source = load_exchange_side(db, from_currency_id, "fromCurrencyId")
     target = load_exchange_side(db, to_currency_id, "toCurrencyId")
+    payout = checked_payout(amount, source, target)
+    require_not_paused(source, target)
 
-    return Quote(payout=checked_payout(amount, source, target))
+    return Quote(payout=payout)

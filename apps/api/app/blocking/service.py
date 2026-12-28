@@ -6,7 +6,7 @@ from uuid import UUID
 from psycopg import Connection, sql
 from psycopg.rows import DictRow
 
-from app.bots.feed import lock_feeds_receiving
+from app.bots.feed import lock_feeds_of_both_sides
 from app.core.errors import ApiError
 from app.core.models import CamelModel
 from app.core.validation import checked_discord_id, checked_text
@@ -15,7 +15,7 @@ from app.transactions.ledger import undo_transaction
 from app.transactions.locking import UNLOCKED, LockPlan, TransactionFinder, lock_currencies_first
 from app.transactions.models import Transaction
 from app.transactions.queries import CURRENCY_JOINS, TRANSACTION_COLUMNS_WITH_USER
-from app.webhooks.delivery import ADMINS, Trigger, enqueue_webhook, owner_of
+from app.webhooks.delivery import ADMINS, Trigger, enqueue_sender_webhook, enqueue_webhook, owner_of
 
 ReverseWindow = Literal["24h", "7d", "30d", "all"]
 ReverseDirection = Literal["incoming", "outgoing", "both"]
@@ -323,12 +323,13 @@ def undo_all(
 ) -> list[dict[str, Any]]:
     newest_first = sorted(to_undo, key=lambda row: (row["submitted_at"], row["id"]), reverse=True)
     undone = []
-    lock_feeds_receiving(db, [row["to_currency_id"] for row in to_undo])
+    lock_feeds_of_both_sides(db, to_undo)
 
     for row in newest_first:
         status, event = UNDO_STEPS[row["status"]]
         updated = undo_transaction(db, row, status, now, block_id)
         enqueue_webhook(db, updated, event, now, scope.trigger)
+        enqueue_sender_webhook(db, updated, now, scope.trigger)
         undone.append(updated)
 
     return undone
