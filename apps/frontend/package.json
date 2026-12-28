@@ -36,6 +36,7 @@
     "vitest": "^5.1.2"
   },
   "overrides": {
-    "immutable": "^5.1.10"
+    "immutable": "^5.1.10",
+    "node-html-parser": "^9.0.23"
   }
 }
