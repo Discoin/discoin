@@ -7,7 +7,7 @@ You are implementing this library in the language you were asked for. This docum
 ## 1. Rules for the implementer
 
 1. **MUST** and **MUST NOT** are strict. Where a choice is left to the language, the text says so. Everywhere else, do what is written.
-2. Build everything in this document and nothing else. No extra methods, options, caches, events, helpers or fallbacks. Section 14 lists what to leave out on purpose.
+2. Build everything in this document and nothing else. No extra methods, options, caches, events, helpers or fallbacks. Section 13 lists what to leave out on purpose.
 3. Never hide a problem. When data is missing or malformed, raise the error this document names. Never put a default value in its place.
 4. If this document and the usual habits of the language disagree on spelling, the language wins. If they disagree on behaviour, this document wins.
 5. Write the tests of section 11 along with the library. The library is done when section 12 is met.
