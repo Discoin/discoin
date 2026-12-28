@@ -16,7 +16,7 @@ from app.admin.removal import remove_bot, remove_currency
 from app.admin.routes import CurrencyChanges, SavedCurrency, update_currency
 from app.auth.sessions import User
 from app.blocking.service import BlockRequest, BlockResult, ReverseRequest, block_user, owner_scope
-from app.bots.routes import TransactionUpdate, patch_transaction
+from app.bots.routes import LiveLedger
 from app.bots.tokens import issue_api_token
 from app.core.errors import ApiError
 from app.owners.access import BotOwnership, lock_owned_bot, require_owner
@@ -104,7 +104,7 @@ def test_a_bot_refund_waits_for_a_currency_being_retired_instead_of_deadlocking(
     ):
 
         def refund() -> None:
-            patch_transaction(pending, TransactionUpdate(status="Refunded"), receiving_bot, bot_db, NOW)
+            LiveLedger(receiving_bot, bot_db, NOW).settle(pending, "Refunded")
 
         lock_exchange_sides(admin_db, {oats, pebbles})
         refunding = pool.submit(refund)
@@ -336,7 +336,7 @@ def test_a_resend_waits_for_a_refund_in_progress_and_is_refused(
             with owner_db.transaction():
                 resend_webhook(pending, owner, owner_db, NOW)
 
-        patch_transaction(pending, TransactionUpdate(status="Refunded"), bot_of(connection, oats), bot_db, NOW)
+        LiveLedger(bot_of(connection, oats), bot_db, NOW).settle(pending, "Refunded")
         resending = pool.submit(resend)
         wait_until_blocked_on_a_lock(connection, owner_db.info.backend_pid)
         bot_db.commit()

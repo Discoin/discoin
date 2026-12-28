@@ -170,4 +170,8 @@ def mark_undone_handled(db: Connection[DictRow], transaction_id: UUID, bot_id: U
         {"transaction_id": transaction_id, "bot_id": bot_id, "now": now},
     ).fetchone()
     if marked is None:
-        raise ApiError(400, "This transaction was not undone on your bot's side, so there is nothing to mark handled.")
+        raise not_undone_for_bot()
+
+
+def not_undone_for_bot() -> ApiError:
+    return ApiError(400, "This transaction was not undone on your bot's side, so there is nothing to mark handled.")

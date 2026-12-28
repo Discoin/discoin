@@ -16,12 +16,18 @@ interface TransactionTableProps {
   caption: string;
   transactions: Transaction[];
   extraColumns?: TransactionColumn[];
+  renderId?: (id: string) => ComponentChildren;
+}
+
+function linkedId(id: string) {
+  return <TransactionId id={id} />;
 }
 
 export function TransactionTable({
   caption,
   transactions,
   extraColumns = [],
+  renderId = linkedId,
 }: TransactionTableProps) {
   return (
     <TableFrame label={caption}>
@@ -49,9 +55,7 @@ export function TransactionTable({
         <tbody>
           {transactions.map((transaction) => (
             <tr key={transaction.id}>
-              <td>
-                <TransactionId id={transaction.id} />
-              </td>
+              <td>{renderId(transaction.id)}</td>
               <td class="data-table__number">
                 {formatAmount(transaction.amount)}{" "}
                 {currencyLabelText(transaction.fromCurrency)}

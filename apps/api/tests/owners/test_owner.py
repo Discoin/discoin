@@ -37,14 +37,23 @@ NOT_A_FULL_HTTPS_URL = "Enter a full https:// URL, like https://bot.example.com/
 NOT_A_PUBLIC_ADDRESS = "Use a public address. Discoin can't send webhooks to private networks."
 CURRENCY_READ = ("GET", "/currencies/{currency}/settings", None)
 CURRENCY_WRITE = ("PUT", "/currencies/{currency}/daily-cap", {"dailyCap": 10})
+OUTGOING_CAP_WRITE = ("PUT", "/currencies/{currency}/daily-outgoing-cap", {"dailyOutgoingCap": 10})
 BOT_READ = ("GET", "/bots/{bot}/settings", None)
 BOT_WRITE = ("POST", "/bots/{bot}/api-token", None)
 GUARDED_ROUTES = [
     pytest.param(*CURRENCY_READ, "currency", id="currency read"),
     pytest.param(*CURRENCY_WRITE, "currency", id="currency write"),
+    pytest.param(*OUTGOING_CAP_WRITE, "currency", id="outgoing cap write"),
     pytest.param(*BOT_READ, "bot", id="bot read"),
     pytest.param(*BOT_WRITE, "bot", id="bot write"),
+    pytest.param("PUT", "/bots/{bot}/pause", None, "bot", id="pause"),
+    pytest.param("DELETE", "/bots/{bot}/pause", None, "bot", id="resume"),
 ]
+DAILY_CAPS = pytest.mark.parametrize(
+    ("path", "field"),
+    [("daily-cap", "dailyCap"), ("daily-outgoing-cap", "dailyOutgoingCap")],
+    ids=["incoming", "outgoing"],
+)
 Change = Callable[[psycopg.Connection, UUID, UUID], None]
 
 
@@ -139,8 +148,10 @@ def test_owner_routes_need_a_login(client: TestClient, connection: psycopg.Conne
 def test_bot_settings_start_empty(client: TestClient, owned_bot: UUID) -> None:
     assert client.get(f"/bots/{owned_bot}/settings").json() == {
         "hasApiToken": False,
+        "hasTestToken": False,
         "hasWebhookSecret": False,
         "webhookUrl": None,
+        "exchangesPaused": False,
     }
 
 
@@ -273,20 +284,25 @@ def test_webhook_url_must_be_https_on_a_public_host(
     assert refusal_of(response) == (400, message, "webhookUrl")
 
 
-def test_owner_sets_and_removes_the_daily_cap(client: TestClient, owned: UUID) -> None:
-    client.put(f"/currencies/{owned}/daily-cap", json={"dailyCap": 250.5})
-    after_set = client.get(f"/currencies/{owned}/settings").json()["dailyCap"]
-    client.delete(f"/currencies/{owned}/daily-cap")
+@DAILY_CAPS
+def test_owner_sets_and_removes_a_daily_cap(client: TestClient, owned: UUID, path: str, field: str) -> None:
+    no_caps = {"dailyCap": None, "dailyOutgoingCap": None}
 
-    assert after_set == 250.5
-    assert client.get(f"/currencies/{owned}/settings").json() == {"dailyCap": None}
+    set_response = client.put(f"/currencies/{owned}/{path}", json={field: 250.5})
+    after_set = client.get(f"/currencies/{owned}/settings").json()
+    remove_response = client.delete(f"/currencies/{owned}/{path}")
+
+    assert (set_response.status_code, remove_response.status_code) == (204, 204)
+    assert after_set == {**no_caps, field: 250.5}
+    assert client.get(f"/currencies/{owned}/settings").json() == no_caps
 
 
+@DAILY_CAPS
 @pytest.mark.parametrize("cap", [0, -5, 1_000_000_001])
-def test_daily_cap_must_be_in_range(client: TestClient, owned: UUID, cap: float) -> None:
-    response = client.put(f"/currencies/{owned}/daily-cap", json={"dailyCap": cap})
+def test_a_daily_cap_must_be_in_range(client: TestClient, owned: UUID, path: str, field: str, cap: float) -> None:
+    response = client.put(f"/currencies/{owned}/{path}", json={field: cap})
 
-    assert (response.status_code, response.json()["field"]) == (400, "dailyCap")
+    assert (response.status_code, response.json()["field"]) == (400, field)
 
 
 def test_a_botless_currency_has_no_owner(client: TestClient, connection: psycopg.Connection) -> None:
@@ -360,16 +376,19 @@ def test_a_write_refuses_a_change_that_landed_after_the_ownership_check(
     assert stored_details(connection, owned) == ("OAT coin", STORED_CAP)
 
 
+@DAILY_CAPS
 def test_owner_writes_on_an_inactive_currency_are_refused(
-    client: TestClient, connection: psycopg.Connection, owned: UUID
+    client: TestClient, connection: psycopg.Connection, owned: UUID, path: str, field: str
 ) -> None:
-    connection.execute("UPDATE currencies SET daily_cap = %s WHERE id = %s", (STORED_CAP, owned))
+    client.put(f"/currencies/{owned}/{path}", json={field: 50})
     deactivate(connection, owned)
 
-    response = client.put(f"/currencies/{owned}/daily-cap", json={"dailyCap": 10})
+    change = client.put(f"/currencies/{owned}/{path}", json={field: 10})
+    removal = client.delete(f"/currencies/{owned}/{path}")
 
-    assert refusal_of(response) == INACTIVE_REFUSAL
-    assert stored_details(connection, owned) == ("OAT coin", STORED_CAP)
+    assert refusal_of(change) == INACTIVE_REFUSAL
+    assert refusal_of(removal) == INACTIVE_REFUSAL
+    assert client.get(f"/currencies/{owned}/settings").json()[field] == 50
 
 
 def test_owner_writes_work_again_once_an_admin_reactivates(

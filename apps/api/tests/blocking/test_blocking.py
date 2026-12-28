@@ -250,7 +250,9 @@ def test_owner_block_webhooks_name_the_bot_that_triggered_them(
     deliveries = connection.execute("SELECT event, currency_id, payload FROM webhook_deliveries ORDER BY id").fetchall()
     assert [(row["event"], row["currency_id"]) for row in deliveries] == [
         ("reversed", market.barley),
+        ("sent.reversed", market.gems),
         ("cancelled", market.gems),
+        ("sent.cancelled", market.oats),
     ]
     assert all(row["payload"]["triggeredBy"] == {"kind": "owner", "botId": str(market.oat_bot)} for row in deliveries)
 

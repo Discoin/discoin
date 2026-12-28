@@ -6,10 +6,13 @@
   color: var(--ink-muted);
   font-size: var(--text-xs);
   white-space: nowrap;
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
 
-  &:hover {
+  &:any-link {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  &:any-link:hover {
     color: var(--ink);
   }
 }

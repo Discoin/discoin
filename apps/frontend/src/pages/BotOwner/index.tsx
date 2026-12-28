@@ -129,7 +129,7 @@ function NoCurrency({ bot }: { bot: BotWithCurrencies }) {
     <EmptyState title="Every currency of this bot is inactive">
       <p>
         A Discoin admin has to reactivate a currency of {bot.name} before you
-        can change its name or daily cap here. The bot settings above still
+        can change its name or daily caps here. The bot settings above still
         work.
       </p>
     </EmptyState>
@@ -151,7 +151,7 @@ function DeactivatedCurrency({ currency }: { currency: Currency }) {
       <EmptyState title={`${currency.abbreviation} is inactive`}>
         <p>
           A Discoin admin deactivated {currencyLabel(currency)}. Its name, value
-          and daily cap stay hidden here until an admin reactivates it. The bot
+          and daily caps stay hidden here until an admin reactivates it. The bot
           settings above still work.
         </p>
       </EmptyState>
@@ -348,7 +348,8 @@ export function BotOwner() {
       <PageIntro title="Bot owner">
         Settings for your bots and the currencies they run. A bot's API token,
         webhook, blocked users and pending transactions cover all of its
-        currencies. Name, value, liquidity and daily cap belong to one currency.
+        currencies. Name, value, liquidity and daily caps belong to one
+        currency.
       </PageIntro>
       <RequireLogin access="user">{() => <OwnedBots />}</RequireLogin>
     </div>

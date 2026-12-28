@@ -79,7 +79,7 @@ export function WebhookForm({
           type="url"
           value={url}
           placeholder="https://bot.example.com/discoin"
-          hint="Discoin sends a signed request here for every transaction into any of this bot's currencies. With a webhook URL, events are sent to it and the event feed is switched off."
+          hint="Discoin sends a signed request here for every transaction into or out of this bot's currencies. With a webhook URL, events are sent to it and the event feed is switched off."
           error={action.fieldError("webhookUrl")}
           onInput={(event) => setUrl(event.currentTarget.value)}
         />
