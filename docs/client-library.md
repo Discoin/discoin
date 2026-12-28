@@ -23,14 +23,14 @@ A field has the name it has in the JSON, in the spelling of the language: `fromC
 
 | Language | Style | HTTP | JSON | Money type | Logger |
 | --- | --- | --- | --- | --- | --- |
-| TypeScript, JavaScript | async, ES modules, Node 20 or later | built in `fetch` | built in | `number` | `console` |
+| TypeScript, JavaScript | async, ES modules, Node 20 or later | built in `fetch` | built in | `Decimal` from `decimal.js` | `console` |
 | Python | `asyncio`, Python 3.10 or later | `aiohttp` | built in | `Decimal` | `logging` |
 | C# | `async`, .NET 8 or later | `HttpClient` | `System.Text.Json` | `decimal` | `ILogger` from `Microsoft.Extensions.Logging.Abstractions` |
 | Java | blocking, Java 17 or later | `java.net.http` | Jackson | `BigDecimal` | `System.Logger` |
 | Kotlin | `suspend` functions | `java.net.http` | `kotlinx.serialization` | `BigDecimal` | `System.Logger` |
-| Go | blocking, `context.Context` first | `net/http` | `encoding/json` | `float64` | `*slog.Logger` |
-| Rust | async on `tokio` | `reqwest` | `serde_json` | `f64` | `tracing` |
-| PHP | blocking, PHP 8.2 or later | cURL extension | built in | `float` | `LoggerInterface` from `psr/log` |
+| Go | blocking, `context.Context` first | `net/http` | `encoding/json` | `decimal.Decimal` from `github.com/shopspring/decimal` | `*slog.Logger` |
+| Rust | async on `tokio` | `reqwest` | `serde_json` | `Decimal` from `rust_decimal` | `tracing` |
+| PHP | blocking, PHP 8.2 or later | cURL extension | built in | `BigDecimal` from `brick/math` | `LoggerInterface` from `psr/log` |
 | Ruby | blocking | `net/http` | built in | `BigDecimal` | `Logger` |
 
 For any other language: use async if most libraries of that language are async, use the standard library for HTTP and JSON if it has them, and otherwise the most used package for each. In every language, the only runtime dependencies are the packages of the table, or the ones the user chose instead, and the usual date and time package where the standard library has none.
@@ -46,9 +46,9 @@ The third party packages in the table, such as `aiohttp` or Jackson, are the def
 - The user decides. Never switch on your own. Without an answer, use the table.
 - For a language that isn't in the table, propose the packages you need in the same way, and go on with your proposal if there is no answer.
 
-Whatever is chosen, the library behaves the same from the outside. No type or error of a package appears in its public names, except the logger and what the language uses for cancelling.
+Whatever is chosen, the library behaves the same from the outside. No type or error of a package appears in its public names, except the money type, the logger and what the language uses for cancelling. Bots build on the money type, so its package can't change after the first release without a new major version.
 
-The rest of the table is fixed: the style, the oldest supported version, the money type, and what is built into the language.
+The rest of the table is fixed: the style, the oldest supported version, and what is built into the language. Money is always an exact decimal, whatever package it comes from.
 
 ## 2. Background
 
@@ -66,18 +66,30 @@ Discoin is an exchange for the currencies of Discord bots. A user of one bot con
 | Status | Meaning | Receiving bot | Sending bot |
 | --- | --- | --- | --- |
 | `Pending` | Waiting for the receiving bot | Pay `payout`, then complete it | Wait |
-| `Completed` | The receiving bot paid | Done | Done. Discoin sends no notice of this |
+| `Completed` | The receiving bot paid | Done | Done. An event tells it |
 | `Refunded` | The receiving bot turned it down | Done | Give `amount` back |
 | `Cancelled` | Discoin cancelled it while it was Pending | Don't pay. If it already paid, take `payout` back | Give `amount` back |
 | `Reversed` | Discoin undid it after it was Completed | Take `payout` back | Give `amount` back |
 
 Discoin cancels a transaction when it is still Pending 24 hours after `submittedAt`, when the user is blocked, or when a currency or bot is deactivated or removed.
 
-`Refunded`, `Cancelled` and `Reversed` are called **undone**. Discoin keeps a list of undone transactions for each bot until the bot marks each one handled. For a sending bot, that list is the only way to learn that a transaction was undone.
+`Refunded`, `Cancelled` and `Reversed` are called **undone**. Discoin keeps a list of undone transactions for each bot, on both sides, until the bot marks each one handled. Events report them too, but an event can be missed and the list can't. So a bot gives back and takes back coins from the list, never from an event.
 
-### How a receiving bot hears about transactions
+### How a bot hears about transactions
 
-Discoin writes an **event** when a transaction into one of the bot's currencies is created, cancelled or reversed. A bot gets its events in one of two ways, never both:
+Discoin writes an **event** for each side of a transaction:
+
+| Goes to | Event | When |
+| --- | --- | --- |
+| Receiving bot | `transaction.created` | A user converted into its currency |
+| Receiving bot | `transaction.cancelled` | It became Cancelled |
+| Receiving bot | `transaction.reversed` | It became Reversed |
+| Sending bot | `transaction.sent.completed` | The receiving bot completed it |
+| Sending bot | `transaction.sent.refunded` | The receiving bot refunded it |
+| Sending bot | `transaction.sent.cancelled` | It became Cancelled |
+| Sending bot | `transaction.sent.reversed` | It became Reversed |
+
+A bot that runs both currencies gets the events of both sides. A bot gets no event for creating a transaction. A bot gets its events in one of two ways, never both:
 
 - **Webhook**: the owner sets an https URL, and Discoin posts each event to it, signed.
 - **Event feed**: the bot has no URL, claims its events with a request and reports what it did with each one.
@@ -88,7 +100,9 @@ Discoin writes an **event** when a transaction into one of the bot's currencies 
 
 - **IDs** of currencies, transactions and bots are UUIDs. Discord user IDs are 17 to 20 digits. Both MUST be strings, everywhere. A Discord ID doesn't fit in a double, so never turn it into a number.
 - **Event IDs and attempts** are integers. Use a 64 bit type where the language has one.
-- **Money** uses the type of the table in section 1. If the standard library of another language has an exact decimal type, use it. If not, use a 64 bit float. When the type is exact, read the number from the JSON text, not through a float. Never round.
+- **Money** is an exact decimal in every language, never a float, because bots add and subtract it. Use the type of the table in section 1. For another language, use the decimal type of the standard library, or the most used decimal package if there is none. A method that takes money takes that type only. Where the language doesn't check types by itself, like Python and JavaScript, anything else raises the usual argument error before a request is sent, because the API can't see that a float was already rounded. Never round.
+- **Reading money:** the API sends JSON numbers. Make the decimal from the text of the number. If the JSON parser only gives a float, as in JavaScript and PHP, make it from the shortest text that gives that float back, like `String(value)` in JavaScript or `BigDecimal::fromFloatShortest` in PHP. That is the text the API sent. Never use the binary value of the float.
+- **Sending money:** the API takes a JSON number or a JSON string, and both keep every digit. Send whichever the JSON writer makes from a decimal without going through a float, always in plain notation without an exponent: `12.5` or `"12.5"`.
 - **Timestamps** become the usual date and time type of the language, in UTC. The API sends ISO 8601 with a `Z` and either no fraction or 6 digits: `2026-11-20T14:02:11Z` or `2026-11-20T15:30:00.250000Z`. Accept any fraction of up to 9 digits, and drop the digits the type can't hold. Anything else raises `InvalidDataError`.
 - **Statuses, event names and trigger kinds** are plain strings in the models, with named constants for the known values. A value the library doesn't know MUST be kept as it came and MUST NOT raise an error. The API can add values later.
 - **Extra JSON fields** are ignored.
@@ -108,7 +122,7 @@ Discoin writes an **event** when a transaction into one of the bot's currencies 
 | `change24h` | float | Change in value over 24 hours, as a ratio: `0.0213` is up 2.13% |
 | `valueHistory` | list of float | One value a day for the last 7 days, oldest first. The last item is the value now. At most 8 items, and fewer for a new currency |
 
-`change24h` and `valueHistory` are 64 bit floats in every language, also where money is exact.
+`change24h` and `valueHistory` are 64 bit floats in every language. They are rates to show, not coins.
 
 ### CurrencyLabel
 
@@ -161,10 +175,10 @@ The same as Transaction without `fromCurrency` and `toCurrency`. It is a copy of
 | Group | Values |
 | --- | --- |
 | `TransactionStatus` | `Pending`, `Completed`, `Refunded`, `Cancelled`, `Reversed` |
-| `EventName` | `transaction.created`, `transaction.cancelled`, `transaction.reversed` |
+| `EventName` | `transaction.created`, `transaction.cancelled`, `transaction.reversed`, `transaction.sent.completed`, `transaction.sent.refunded`, `transaction.sent.cancelled`, `transaction.sent.reversed` |
 | `TriggerKind` | `admins`, `owner` |
 
-These are groups of string constants, not enum types, because the fields are plain strings. Name each constant after its value, without the `transaction.` prefix: `TransactionStatus.Pending`, `EventName.Created`, `TriggerKind.Owner`, in the spelling of the language.
+These are groups of string constants, not enum types, because the fields are plain strings. Name each constant after its value, without the `transaction.` prefix: `TransactionStatus.Pending`, `EventName.Created`, `EventName.SentCompleted`, `TriggerKind.Owner`, in the spelling of the language.
 
 ## 4. Client
 
@@ -194,7 +208,7 @@ One type, `DiscoinClient`. It is created with these options, passed the way the 
 - Percent encode every value placed in a path or a query.
 - A path value that is empty, `.` or `..` raises the language's usual error for a bad argument, without a request. URL rules would turn it into another route.
 - Leave an optional query parameter out when it isn't given.
-- Write money in a query in plain decimal notation, without an exponent: `12.5`. In a JSON body, send it as a JSON number.
+- Write money in a query in plain decimal notation, without an exponent: `12.5`. For a JSON body, see "Sending money" in section 3.
 - Don't follow redirects.
 - Turn off retries the HTTP client does by itself. If that isn't possible, make sure it never repeats a POST.
 - **Don't check arguments the API checks.** Pass the user ID, the amount, the limits and the IDs on as they are, and raise the error the API answers. The rules then live in one place and are the same for every language.
@@ -229,7 +243,7 @@ What the documentation comment of each method must tell its users:
 - **createTransaction**: `fromCurrencyId` must be one of the bot's own currencies. `amount` is above 0, at most 1,000,000,000, with at most 2 decimals. Take the coins from the user first. See section 7 for what to do when it fails. Don't cancel it: a call that is cancelled after it was sent may still have created the transaction, so treat it like an `OutcomeUnknownError`.
 - **listPendingTransactions**: transactions into the bot's currencies that wait for it, oldest first. All of them, without pages.
 - **completeTransaction, refundTransaction**: only for a Pending transaction into one of the bot's currencies. A 400 means it is no longer Pending.
-- **listUndoneTransactions**: oldest undone first, on both sides. `limit` is 1 to 100, and the API uses 50 without one. A transaction stays on the list until it is marked, so there are no pages.
+- **listUndoneTransactions**: oldest undone first, on both sides. Give coins back and take them back from this list, not from events. `limit` is 1 to 100, and the API uses 50 without one. A transaction stays on the list until it is marked, so there are no pages.
 - **markTransactionHandled**: safe to repeat.
 - **claimEvents**: hides the returned events from later claims for 2 minutes. `limit` is 1 to 100, and the API uses 100 without one. If one event can't be decoded, the call raises `InvalidDataError` for all of them.
 - **reportEvent**: `true` finishes the event. `false` brings it back later: after 1 minute, then 2, 4, 8, 16, 32 and 64. After 8 tries the API stops sending it.
@@ -262,7 +276,7 @@ The API answers every error with this body. `maxAmount` is left out except for a
 {"status": 400, "message": "This would take the user past TKT's daily cap. They can send at most 191.02 OAT right now.", "field": "amount", "maxAmount": 191.02}
 ```
 
-A proxy in front of the API can answer without that body, for example a 502 with HTML. The body is usable when it is a JSON object whose `message` is a string, whose `field` is a string, null or absent, and whose `maxAmount` is a number or absent. When it isn't, or when the connection breaks or times out after the status and before the end of the body, raise `ApiError` with the HTTP status, the message `HTTP <status>`, and null for `field` and `maxAmount`.
+A proxy in front of the API can answer without that body, for example a 502 with HTML. The body is usable when it is a JSON object whose `message` is a string, whose `field` is a string, null or absent, and whose `maxAmount` is a number, null or absent. When it isn't, or when the connection breaks or times out after the status and before the end of the body, raise `ApiError` with the HTTP status, the message `HTTP <status>`, and null for `field` and `maxAmount`.
 
 The printed text of an `ApiError` is `<message> (status <status>, field <field>)`, or `<message> (status <status>)` when `field` is null. In a language where an error has one built in message, like `message` in JavaScript or `getMessage()` in Java, that one is the bare sentence, and the longer text is what printing the error gives. In Go, `Error()` gives the longer text and the `Message` field the bare sentence.
 
@@ -312,7 +326,7 @@ The API has no way to recognize a repeated `POST /transactions`. Sending it twic
 | 5xx, any timeout, a connection that broke before the status came, a 2xx that breaks off or can't be read | Raise `OutcomeUnknownError` at once. Never send again |
 | It isn't certain that the connection was never made | Treat it as sent: raise `OutcomeUnknownError` |
 
-A timeout always counts as sent, also when it came while connecting. HTTP clients differ in how they report that, and the libraries must not.
+A timeout always counts as sent, also when it came while connecting, and also when the operating system gave up before `timeoutSeconds` and the HTTP client calls it a failed connection, like `ETIMEDOUT`. HTTP clients differ in how they report that, and the libraries must not.
 
 ## 8. Event loop
 
@@ -341,7 +355,7 @@ repeat until stopped:
 - A 409 on the claim means the bot has a webhook URL, and a 401 means the token is wrong. Neither gets better by waiting. That is why the loop ends.
 - **Stopping** uses the language's way to cancel, and the loop then ends the way a cancelled call ends in that language. In a language without one, such as PHP or Ruby, both loops take an optional function `shouldStop`. The loop calls it before each item and once a second during every wait, retry waits of the claim or the list included, and returns when it answers true.
 - When a stop comes while the handler runs, the handler finishes and the event is reported as usual, retries included. Then the loop ends. The stop never cancels the handler or the report after it, so a context or token the handler receives is not the one that was cancelled. If the language can't keep a handler running through a cancel, leave the event unreported: it comes back.
-- **Raising** is anything that ends the handler other than returning: also a panic in Go or Rust, an `Error` in PHP, and a cancel or timeout error from inside the handler while the loop itself was not stopped. None of them ends the loop.
+- **Raising** is anything that ends the handler other than returning: also a panic in Go or Rust, an `Error` in PHP, and a cancel or timeout error from inside the handler while the loop itself was not stopped. None of them ends the loop. A request to end the whole program, like `sys.exit` or Ctrl+C in Python, is not one of them: let it through.
 - Run one event loop per bot.
 
 ## 9. Undone loop
@@ -421,7 +435,10 @@ start:
         client.runUndoneLoop(onUndone)
 
 onEvent(event):
-    if event.event is not "transaction.created": return      # the undone loop does the rest
+    if event.event is "transaction.sent.completed":
+        tell the user that event.transaction.id was paid     # moves no coins
+        return
+    if event.event is not "transaction.created": return      # undone: the undone loop moves the coins
     if event.test:
         client.completeTransaction(event.transaction.id)     # passes the test, pays nobody
         return
@@ -456,6 +473,7 @@ convert(userId, amount, from, to):
 ```
 
 - In a language that can't run two endless loops at the same time, such as PHP, run each one in its own process with the same database.
+- Every undone transaction comes as an event and in the undone list. Only `onUndone` moves coins for it.
 - The event is only a signal. The pending list is the truth, so a bot that was offline, or that gets an event twice, still pays each transaction once.
 - With a webhook, replace `runEventLoop` with a web route that calls `parseWebhook` and then `onEvent`.
 - After an `OutcomeUnknownError`, the user can look for the transaction under My transactions on the Discoin website.
@@ -466,7 +484,7 @@ The Bot owner page also gives out a test token, which starts with `dsc_test_`. T
 
 - `createTransaction` checks everything like a real one and answers a `Pending` transaction, but no coins move on Discoin.
 - The owner completes, refunds or cancels it on the Bot owner page. Refunded and cancelled ones then show in `listUndoneTransactions`.
-- `listPendingTransactions` and `claimEvents` are always empty, so both loops run but no event comes. Completing, refunding and reporting answer 404.
+- `listPendingTransactions` and `claimEvents` are always empty, so both loops run but no event comes, not even `transaction.sent.completed`. Completing, refunding and reporting answer 404.
 - Test transactions are deleted after 24 hours.
 - Never give a test token to a bot with real users. It would take their coins, and nothing would be traded.
 
@@ -531,10 +549,14 @@ Base data for the tests:
 25. A `dsc_test_` token logs the warning once. Another token logs nothing.
 26. An empty token, a token with a line break at the end and an empty webhook secret raise the usual argument error, and its text doesn't contain the token.
 
+**Money**
+
+27. A `reserve` of `99999999999999.98` decodes to exactly that. The sum of the amounts `0.1` and `0.2` is sent by `createTransaction` and `getQuote` as exactly `0.3`. Where the language doesn't check types by itself, a float as the amount raises the usual argument error and sends nothing.
+
 ## 13. Done means
 
 - Every type, method and error of this document exists, with the same names in the spelling of the language.
-- All 26 tests of section 12 exist and pass. Name or number them so that each can be found.
+- All 27 tests of section 12 exist and pass. Name or number them so that each can be found.
 - The formatter and linter that are standard for the language pass.
 - Every public name has a documentation comment.
 - The package is called `discoin`, or the closest name the language allows. Its first version is 0.1.0. It has no license unless you were told one, and you point that out at the end.

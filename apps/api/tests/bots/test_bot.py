@@ -30,7 +30,7 @@ def bot_headers(connection: psycopg.Connection, currency_id: UUID) -> dict[str, 
 
 
 def send(
-    client: TestClient, headers: dict[str, str], sides: tuple[UUID, UUID], amount: float, user_id: str = USER_ID
+    client: TestClient, headers: dict[str, str], sides: tuple[UUID, UUID], amount: float | str, user_id: str = USER_ID
 ) -> dict:
     source, target = sides
     response = client.post(
@@ -65,6 +65,15 @@ def test_create_applies_the_curve_and_saves(
     assert reserve_of(connection, poor) == Decimal("99900.10")
     history = connection.execute("SELECT count(*) AS points FROM currency_history").fetchone()
     assert history["points"] == 4
+
+
+@pytest.mark.parametrize("amount", [12.5, "12.5", "12.50"])
+def test_create_takes_the_amount_as_a_json_number_or_string(
+    client: TestClient, connection: psycopg.Connection, pair: tuple[UUID, UUID], amount: float | str
+) -> None:
+    created = send(client, bot_headers(connection, pair[0]), pair, amount)
+
+    assert (created["http"], created["amount"]) == (201, 12.5)
 
 
 def test_create_needs_a_valid_token(client: TestClient, pair: tuple[UUID, UUID]) -> None:
