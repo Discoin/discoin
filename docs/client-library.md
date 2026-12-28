@@ -351,7 +351,7 @@ A bot makes its own class from `DiscoinClient` and overrides what happens to a t
 
 - **Raising** means "not done". The transaction comes again within about a minute, or later for `onTransactionPaid`. Raising is anything that ends the method other than returning: also a panic in Go or Rust, an `Error` in PHP, and a cancel or timeout error from inside the method while `run` itself was not stopped. It is logged with the transaction ID and never ends `run`. A request to end the whole program, like `sys.exit` or Ctrl+C in Python, is not one of them: let it through.
 - Any other answer from `onTransactionReceived`, nothing included, counts as raising. A bot that forgets to return must not complete anything.
-- The same transaction can come more than once, for example when the bot stopped between paying and answering. Section 11 shows how a bot deals with that.
+- The same transaction can come more than once, for example when the bot stopped between paying and answering. Section 10 shows how a bot deals with that.
 - `run` calls `onTransactionReceived` and `onTransactionUndone` one at a time, never two at once.
 - **In a language without inheritance**, such as Go and Rust, the three methods are an interface or trait called `TransactionHandler`, and the bot passes its own to `run`. In Rust, `onTransactionPaid` has a default that does nothing. In Go, it is required.
 - Bots add their own methods and fields to the class. So everything private in `DiscoinClient` must be hidden from it in the strongest way the language has, like `#name` in JavaScript or two underscores in Python. A bot must not be able to replace it by accident.
