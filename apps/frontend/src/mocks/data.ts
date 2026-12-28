@@ -349,8 +349,10 @@ export interface MockBot {
   discordId: string;
   ownerId: string;
   hasApiToken: boolean;
+  hasTestToken: boolean;
   hasWebhookSecret: boolean;
   webhookUrl: string | null;
+  exchangesPaused: boolean;
 }
 
 const ROCK_OWNER_ID = "305918264730192845";
@@ -362,8 +364,10 @@ const OAT_BOT: MockBot = {
   discordId: "990000000000000001",
   ownerId: CURRENT_USER_ID,
   hasApiToken: true,
+  hasTestToken: true,
   hasWebhookSecret: true,
   webhookUrl: "https://oats-bot.example.com/discoin",
+  exchangesPaused: false,
 };
 
 const TICKET_BOT: MockBot = {
@@ -372,8 +376,10 @@ const TICKET_BOT: MockBot = {
   discordId: "990000000000000005",
   ownerId: CURRENT_USER_ID,
   hasApiToken: false,
+  hasTestToken: false,
   hasWebhookSecret: false,
   webhookUrl: null,
+  exchangesPaused: false,
 };
 
 const ROCK_BOT: MockBot = {
@@ -382,8 +388,10 @@ const ROCK_BOT: MockBot = {
   discordId: "990000000000000002",
   ownerId: ROCK_OWNER_ID,
   hasApiToken: true,
+  hasTestToken: false,
   hasWebhookSecret: false,
   webhookUrl: null,
+  exchangesPaused: false,
 };
 
 const SPARE_BOT: MockBot = {
@@ -392,11 +400,33 @@ const SPARE_BOT: MockBot = {
   discordId: "990000000000000004",
   ownerId: SPARE_OWNER_ID,
   hasApiToken: false,
+  hasTestToken: false,
   hasWebhookSecret: false,
   webhookUrl: null,
+  exchangesPaused: false,
 };
 
 export const sampleBots: MockBot[] = [OAT_BOT, ROCK_BOT, SPARE_BOT, TICKET_BOT];
+
+export interface MockTestTransaction extends TransactionRecord {
+  botId: string;
+}
+
+export const sampleTestTransactions: MockTestTransaction[] = [
+  {
+    ...toTransaction({
+      id: "019a7c40-2d17-7e5b-9f08-41c6a2d8e93b",
+      senderId: CURRENT_USER_ID,
+      from: OATS,
+      to: TICKETS,
+      amount: 500,
+      status: "Pending",
+      submittedAt: "2026-11-12T22:43:10Z",
+      handledAt: null,
+    }),
+    botId: OAT_BOT.id,
+  },
+];
 
 export const sampleBotIds: Record<string, string | null> = {
   [OATS.id]: OAT_BOT.id,
@@ -408,6 +438,14 @@ export const sampleBotIds: Record<string, string | null> = {
 
 export const sampleDailyCaps: Record<string, number | null> = {
   [OATS.id]: 5_000,
+  [PEBBLES.id]: null,
+  [SCRAP.id]: null,
+  [GEMS.id]: null,
+  [TICKETS.id]: null,
+};
+
+export const sampleDailyOutgoingCaps: Record<string, number | null> = {
+  [OATS.id]: 2_500,
   [PEBBLES.id]: null,
   [SCRAP.id]: null,
   [GEMS.id]: null,

@@ -39,6 +39,7 @@ import { parseTransactionId } from "../lib/transactionId.js";
 import {
   type MockBlockRecord,
   type MockBot,
+  type MockTestTransaction,
   type RemovedCurrency,
   sampleAdmins,
   sampleBlockRecords,
@@ -48,10 +49,12 @@ import {
   sampleCurrencies,
   sampleCurrencyBlocks,
   sampleDailyCaps,
+  sampleDailyOutgoingCaps,
   sampleGlobalBlocks,
   sampleMultipliers,
   sampleRemovedCurrencies,
   sampleReserveHistories,
+  sampleTestTransactions,
   sampleTransactionBlocks,
   sampleTransactionSenders,
   sampleTransactions,
@@ -93,6 +96,7 @@ const SAMPLE_AVATAR =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#5865f2"/><text x="32" y="42" font-family="sans-serif" font-size="30" font-weight="700" text-anchor="middle" fill="#fff">C</text></svg>',
   );
 const TOKEN_PREFIX = "dsc_";
+const TEST_TOKEN_PREFIX = "dsc_test_";
 const TOKEN_LENGTH = 24;
 const TOKEN_ALPHABET =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -115,6 +119,7 @@ interface MockState {
   bots: MockBot[];
   botIds: Record<string, string | null>;
   dailyCaps: Record<string, number | null>;
+  dailyOutgoingCaps: Record<string, number | null>;
   transactions: TransactionRecord[];
   transactionSenders: Record<string, string>;
   blocks: MockBlockRecord[];
@@ -126,6 +131,7 @@ interface MockState {
   admins: AdminUser[];
   loggedIn: boolean;
   webhookTests: Record<string, MockWebhookTest>;
+  testTransactions: MockTestTransaction[];
 }
 
 interface MockWebhookTest {
@@ -155,6 +161,7 @@ function sampleState(): MockState {
     bots: sampleBots,
     botIds: sampleBotIds,
     dailyCaps: sampleDailyCaps,
+    dailyOutgoingCaps: sampleDailyOutgoingCaps,
     transactions: sampleTransactions,
     transactionSenders: sampleTransactionSenders,
     blocks: sampleBlockRecords,
@@ -166,6 +173,7 @@ function sampleState(): MockState {
     admins: sampleAdmins,
     loggedIn: true,
     webhookTests: {},
+    testTransactions: sampleTestTransactions,
   });
 }
 
@@ -352,6 +360,7 @@ function withoutCredentials(bot: MockBot): MockBot {
   return {
     ...bot,
     hasApiToken: false,
+    hasTestToken: false,
     hasWebhookSecret: false,
     webhookUrl: null,
   };
@@ -543,15 +552,30 @@ export function createMockApi(): DiscoinApi {
   }
 
   function botSettings(botId: string): BotSettings {
-    const { hasApiToken, hasWebhookSecret, webhookUrl } = ownedBot(botId);
+    const {
+      hasApiToken,
+      hasTestToken,
+      hasWebhookSecret,
+      webhookUrl,
+      exchangesPaused,
+    } = ownedBot(botId);
 
-    return { hasApiToken, hasWebhookSecret, webhookUrl };
+    return {
+      hasApiToken,
+      hasTestToken,
+      hasWebhookSecret,
+      webhookUrl,
+      exchangesPaused,
+    };
   }
 
   function currencySettings(currencyId: string): CurrencySettings {
     ownedCurrency(currencyId);
 
-    return { dailyCap: lookup(state.dailyCaps, currencyId, "currency") };
+    return {
+      dailyCap: lookup(state.dailyCaps, currencyId, "currency"),
+      dailyOutgoingCap: lookup(state.dailyOutgoingCaps, currencyId, "currency"),
+    };
   }
 
   function currentUsersBots(): MockBot[] {
@@ -848,6 +872,17 @@ export function createMockApi(): DiscoinApi {
     );
   }
 
+  function requireNotPaused(found: Currency, field: string): void {
+    const botId = botIdOf(found.id);
+    if (botId === null || !bot(botId).exchangesPaused) return;
+
+    throw new ApiError(
+      400,
+      `${found.abbreviation} is paused by its bot owner, so it can't be converted right now.`,
+      field,
+    );
+  }
+
   function quote(
     fromCurrencyId: string,
     toCurrencyId: string,
@@ -877,6 +912,9 @@ export function createMockApi(): DiscoinApi {
         "amount",
       );
     }
+
+    requireNotPaused(from, "fromCurrencyId");
+    requireNotPaused(to, "toCurrencyId");
 
     return payout;
   }
@@ -1160,6 +1198,50 @@ export function createMockApi(): DiscoinApi {
 
         return randomToken(TOKEN_PREFIX);
       }),
+    regenerateTestToken: (botId) =>
+      respond(() => {
+        updateOwnedBot(botId, (found) => ({
+          ...found,
+          hasTestToken: true,
+        }));
+
+        return randomToken(TEST_TOKEN_PREFIX);
+      }),
+    listTestTransactions: (botId) =>
+      respond(() => {
+        ownedBot(botId);
+
+        return state.testTransactions
+          .filter((test) => test.botId === botId)
+          .map(labeled);
+      }),
+    settleTestTransaction: (botId, transactionId, status) =>
+      respond(() => {
+        ownedBot(botId);
+        const test = state.testTransactions.find(
+          (found) => found.id === transactionId && found.botId === botId,
+        );
+        if (test === undefined) throw notFound("transaction");
+
+        if (test.status !== "Pending") {
+          throw new ApiError(
+            400,
+            "This test transaction is no longer Pending.",
+            "status",
+          );
+        }
+
+        const settled = {
+          ...test,
+          status,
+          handledAt: new Date().toISOString(),
+        };
+        state.testTransactions = state.testTransactions.map((found) =>
+          found.id === settled.id ? settled : found,
+        );
+
+        return labeled(settled);
+      }),
     generateWebhookSecret: (botId) =>
       respond(() => {
         updateOwnedBot(botId, (found) => ({
@@ -1212,6 +1294,17 @@ export function createMockApi(): DiscoinApi {
       respond(() => {
         updateOwnedBot(botId, (found) => ({ ...found, webhookUrl: null }));
       }),
+    pauseExchanges: (botId) =>
+      respond(() => {
+        updateOwnedBot(botId, (found) => ({ ...found, exchangesPaused: true }));
+      }),
+    resumeExchanges: (botId) =>
+      respond(() => {
+        updateOwnedBot(botId, (found) => ({
+          ...found,
+          exchangesPaused: false,
+        }));
+      }),
     setDailyCap: (currencyId, cap) =>
       respond(() => {
         writableCurrency(currencyId);
@@ -1225,6 +1318,20 @@ export function createMockApi(): DiscoinApi {
       respond(() => {
         writableCurrency(currencyId);
         state.dailyCaps[currencyId] = null;
+      }),
+    setDailyOutgoingCap: (currencyId, cap) =>
+      respond(() => {
+        writableCurrency(currencyId);
+        state.dailyOutgoingCaps[currencyId] = positiveAmount(
+          cap,
+          "dailyOutgoingCap",
+          "daily outgoing cap",
+        );
+      }),
+    removeDailyOutgoingCap: (currencyId) =>
+      respond(() => {
+        writableCurrency(currencyId);
+        state.dailyOutgoingCaps[currencyId] = null;
       }),
     listPendingTransactions: (botId) =>
       respond(() => {
@@ -1302,6 +1409,7 @@ export function createMockApi(): DiscoinApi {
         state.multipliers[added.id] = terms.multiplier;
         state.botIds[added.id] = botId;
         state.dailyCaps[added.id] = null;
+        state.dailyOutgoingCaps[added.id] = null;
         state.histories[added.id] = [now - DAY_MS, now].map((at) => ({
           at: new Date(at).toISOString(),
           reserve,
@@ -1353,8 +1461,10 @@ export function createMockApi(): DiscoinApi {
           id: crypto.randomUUID(),
           ...checkedBotDetails(details, state.bots),
           hasApiToken: false,
+          hasTestToken: false,
           hasWebhookSecret: false,
           webhookUrl: null,
+          exchangesPaused: false,
         };
         state.bots = [...state.bots, added];
         state.botBlocks[added.id] = [];

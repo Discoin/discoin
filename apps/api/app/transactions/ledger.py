@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -6,28 +7,41 @@ from uuid import UUID, uuid7
 from psycopg import Connection
 from psycopg.rows import DictRow
 
+from app.bots.feed import lock_feeds_of_both_sides
 from app.core.errors import ApiError
 from app.currencies.curve import give_back, max_amount
 from app.currencies.queries import record_history
-from app.transactions.exchange import ExchangeSide, checked_payout, lock_exchange_sides, unknown_currency
+from app.transactions.exchange import (
+    ExchangeSide,
+    checked_payout,
+    lock_exchange_sides,
+    require_not_paused,
+    unknown_currency,
+)
+from app.transactions.locking import LockPlan, lock_currencies_first
 from app.transactions.queries import returning_with_currencies
-from app.webhooks.delivery import enqueue_webhook
+from app.webhooks.delivery import enqueue_sender_webhook, enqueue_webhook
 
 DAILY_CAP_WINDOW = timedelta(hours=24)
 COUNTED_TOWARD_CAP = ("Pending", "Completed")
+NOTHING_LEFT = Decimal("0.00")
+
+
+@dataclass(frozen=True)
+class Order:
+    user_id: str
+    source_id: UUID
+    target_id: UUID
+    amount: Decimal
 
 
 def create_transaction(
     db: Connection[DictRow], user_id: str, source_id: UUID, target_id: UUID, amount: Decimal, now: datetime
 ) -> dict[str, Any]:
     sides = lock_exchange_sides(db, {source_id, target_id})
-    if target_id not in sides:
-        raise unknown_currency("toCurrencyId")
-
+    paid_out = allowed_payout(db, Order(user_id, source_id, target_id, amount), sides, now)
     source, target = sides[source_id], sides[target_id]
-    paid_out = checked_payout(amount, source, target)
-    require_not_blocked(db, user_id, source, target)
-    require_within_daily_cap(db, user_id, source, target, paid_out, now)
+    require_not_paused(source, target)
 
     set_reserve(db, source.id, source.curve.reserve + amount, now)
     set_reserve(db, target.id, target.curve.reserve - paid_out, now)
@@ -46,6 +60,19 @@ def create_transaction(
     return created
 
 
+def allowed_payout(db: Connection[DictRow], order: Order, sides: dict[UUID, ExchangeSide], now: datetime) -> Decimal:
+    if order.target_id not in sides:
+        raise unknown_currency("toCurrencyId")
+
+    source, target = sides[order.source_id], sides[order.target_id]
+    paid_out = checked_payout(order.amount, source, target)
+    require_not_blocked(db, order.user_id, source, target)
+    caps_left = daily_caps_left(db, order.user_id, source.id, target.id, now)
+    require_within_daily_caps(caps_left, order.amount, paid_out, source, target)
+
+    return paid_out
+
+
 def undo_transaction(
     db: Connection[DictRow], transaction: dict[str, Any], status: str, now: datetime, block_id: int | None = None
 ) -> dict[str, Any]:
@@ -61,6 +88,18 @@ def undo_transaction(
         returning_with_currencies("UPDATE transactions SET status = %s, handled_at = %s, block_id = %s WHERE id = %s"),
         (status, now, block_id, transaction["id"]),
     ).fetchone()
+
+
+def cancel_found(db: Connection[DictRow], plan: LockPlan, now: datetime) -> int:
+    pending = lock_currencies_first(db, plan)
+    lock_feeds_of_both_sides(db, pending)
+
+    for transaction in pending:
+        cancelled = undo_transaction(db, transaction, "Cancelled", now)
+        enqueue_webhook(db, cancelled, "cancelled", now)
+        enqueue_sender_webhook(db, cancelled, now)
+
+    return len(pending)
 
 
 def set_reserve(db: Connection[DictRow], currency_id: UUID, reserve: Decimal, now: datetime) -> None:
@@ -85,38 +124,48 @@ def require_not_blocked(db: Connection[DictRow], user_id: str, source: ExchangeS
         raise ApiError(403, "This user is blocked from converting these currencies.", "userId")
 
 
-def require_within_daily_cap(
-    db: Connection[DictRow],
-    user_id: str,
-    source: ExchangeSide,
-    target: ExchangeSide,
-    paid_out: Decimal,
-    now: datetime,
-) -> None:
-    row = db.execute(
+def daily_caps_left(
+    db: Connection[DictRow], user_id: str, source_id: UUID, target_id: UUID, now: datetime
+) -> dict[str, Decimal | None]:
+    return db.execute(
         """
-        SELECT c.daily_cap, c.daily_cap - coalesce(sum(t.payout), 0) AS remaining
-        FROM currencies c
-        LEFT JOIN transactions t ON t.to_currency_id = c.id AND t.user_id = %(user_id)s
-            AND t.status = ANY(%(counted)s) AND t.submitted_at > %(since)s
-        WHERE c.id = %(target_id)s
-        GROUP BY c.id
+        SELECT
+            (SELECT daily_outgoing_cap FROM currencies WHERE id = %(source_id)s)
+                - coalesce(sum(amount) FILTER (WHERE from_currency_id = %(source_id)s), 0) AS outgoing,
+            (SELECT daily_cap FROM currencies WHERE id = %(target_id)s)
+                - coalesce(sum(payout) FILTER (WHERE to_currency_id = %(target_id)s), 0) AS incoming
+        FROM transactions
+        WHERE user_id = %(user_id)s AND status = ANY(%(counted)s) AND submitted_at > %(since)s
         """,
         {
             "user_id": user_id,
             "counted": list(COUNTED_TOWARD_CAP),
             "since": now - DAILY_CAP_WINDOW,
-            "target_id": target.id,
+            "source_id": source_id,
+            "target_id": target_id,
         },
     ).fetchone()
-    if row["daily_cap"] is None or paid_out <= row["remaining"]:
+
+
+def require_within_daily_caps(
+    left: dict[str, Decimal | None], amount: Decimal, paid_out: Decimal, source: ExchangeSide, target: ExchangeSide
+) -> None:
+    outgoing, incoming = left["outgoing"], left["incoming"]
+    exceeded = []
+
+    if outgoing is not None and amount > outgoing:
+        exceeded.append((max(outgoing, NOTHING_LEFT), f"{source.abbreviation}'s daily outgoing cap"))
+
+    if incoming is not None and paid_out > incoming:
+        exceeded.append((max_amount(incoming, source.curve, target.curve), f"{target.abbreviation}'s daily cap"))
+
+    if not exceeded:
         return
 
-    most = max_amount(row["remaining"], source.curve, target.curve)
+    most, cap = min(exceeded)
     raise ApiError(
         400,
-        f"This would take the user past {target.abbreviation}'s daily cap. "
-        f"They can send at most {most} {source.abbreviation} right now.",
+        f"This would take the user past {cap}. They can send at most {most} {source.abbreviation} right now.",
         "amount",
         maxAmount=float(most),
     )

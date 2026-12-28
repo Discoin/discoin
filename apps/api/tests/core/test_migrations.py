@@ -20,6 +20,11 @@ MIGRATION_SHA256 = {
     "0006_undone_handled.sql": "fdcdf3a260354fcd01a7aa245de65eb7acc5dfdb8b03a74b84832341f3f42fdd",
     "0007_webhook_tests.sql": "7375dea61532d6ce1fb4ee47d06e713f3f801b0430b4de83be43b8d26433cd97",
     "0008_feed_event_results.sql": "ea53963fb6b48f23e43433721c0053a802bfe234c00a2a9674d2b6b63c0e84ae",
+    "0009_sender_events.sql": "acd7c5480140e294a79baa7db0fb98df9a6ebca4469b94bfa1150a66ff47d7e6",
+    "0010_paused_exchanges.sql": "e32caf941769b1c1ba25acb82916372612f6af3ca4487c40823e325749097f68",
+    "0011_daily_outgoing_cap.sql": "1e962917ed20f4bf4b17142725fc81e62955cb0e86094d13e558149e9edecba3",
+    "0012_pending_expiry_index.sql": "bb4c644fc05a9faae27f59fa45e8e5d4330ef3fb4a7a7ed481615db1cdbb6fa0",
+    "0013_test_transactions.sql": "75da41f0377dcb209569d6dce065b824a44fc8a8187e71c938d34d9f7cf9257b",
 }
 
 

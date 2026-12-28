@@ -3,7 +3,7 @@ import hmac
 import json
 import threading
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import httpx
@@ -24,8 +24,10 @@ from tests.factories import (
     USER_ID,
     bot_of,
     create_botless_currency,
+    create_transaction,
     feed_events,
     log_in,
+    status_of,
 )
 from tests.webhooks.receiver import BOX, HOOK_URL, Receiver, connect_webhook
 
@@ -205,6 +207,23 @@ def test_the_worker_webhook_client_calls_only_public_addresses_and_follows_no_re
     worker.run(database_url, BOX, stopped)
 
     assert [client_settings(http) for http in clients] == [PRODUCTION_CLIENT]
+
+
+def test_the_worker_cancels_idle_transactions_and_delivers_the_webhook_on_the_same_pass(
+    connection: psycopg.Connection, database_url: str, pair: tuple[UUID, UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rich, poor = pair
+    connect_webhook(connection, poor)
+    idle = create_transaction(connection, rich, poor, datetime.now(UTC) - timedelta(hours=25), "Pending")
+    receiver = Receiver([200])
+    stop = threading.Event()
+    monkeypatch.setattr(worker, "WebhookSender", lambda http, box: receiver.sender())
+    monkeypatch.setattr(worker, "purge_expired_events", lambda db, now: stop.set())
+
+    worker.run(database_url, BOX, stop)
+
+    assert status_of(connection, idle) == "Cancelled"
+    assert [json.loads(request.content)["event"] for request in receiver.requests] == ["transaction.cancelled"]
 
 
 def test_unreachable_receiver_counts_as_a_failure(

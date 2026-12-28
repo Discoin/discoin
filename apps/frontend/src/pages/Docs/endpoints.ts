@@ -168,7 +168,7 @@ const CURRENCIES: EndpointGroup = {
       errors: [
         {
           status: 400,
-          when: "A field is missing or not valid, both IDs are the same currency, a currency is inactive, or the amount is too small to pay out anything.",
+          when: "A field is missing or not valid, both IDs are the same currency, a currency is inactive or paused by its bot owner, or the amount is too small to pay out anything.",
         },
         {
           status: 404,
@@ -189,7 +189,7 @@ const TRANSACTIONS: EndpointGroup = {
       method: "POST",
       path: "/transactions",
       purpose:
-        "Converts a user's coins from one of your bot's currencies into another currency. The transaction starts Pending until the receiving bot settles it.",
+        "Converts a user's coins from one of your bot's currencies into another currency. The transaction starts Pending until the receiving bot settles it. If that takes more than 24 hours, it is Cancelled and shows in GET /transactions/undone.",
       needsToken: true,
       fields: [
         {
@@ -225,7 +225,7 @@ const TRANSACTIONS: EndpointGroup = {
       errors: [
         {
           status: 400,
-          when: "A field is missing or not valid, both IDs are the same currency, a currency is inactive, or the amount is too small. Over the daily cap of the currency it converts into, the error also carries maxAmount, the most the user can convert now.",
+          when: "A field is missing or not valid, both IDs are the same currency, a currency is inactive or paused by its bot owner, or the amount is too small. Over the daily outgoing cap of the currency it converts from, or the daily cap of the currency it converts into, the error also carries maxAmount, the most the user can convert now.",
         },
         MISSING_TOKEN,
         {
@@ -243,7 +243,7 @@ const TRANSACTIONS: EndpointGroup = {
       method: "GET",
       path: "/transactions/pending",
       purpose:
-        "Lists the Pending transactions into your bot's currencies, so your bot can pay them out.",
+        "Lists the Pending transactions into your bot's currencies, so your bot can pay them out. Each one stays here for at most 24 hours, then it is Cancelled.",
       needsToken: true,
       fields: [
         {
@@ -274,7 +274,7 @@ const TRANSACTIONS: EndpointGroup = {
       method: "PATCH",
       path: "/transactions/{id}",
       purpose:
-        "Settles a Pending transaction into one of your bot's currencies. Completed means your bot paid the user. Refunded sends the coins back to the currency they came from. It also marks a test event's transaction, which moves no coins.",
+        "Settles a Pending transaction into one of your bot's currencies. Completed means your bot paid the user. Refunded sends the coins back to the currency they came from. Your bot has 24 hours from submittedAt. After that the transaction is Cancelled and the user gets their coins back from the other bot, so settle it right after paying. This endpoint also marks a test event's transaction, which moves no coins.",
       needsToken: true,
       fields: [
         {
