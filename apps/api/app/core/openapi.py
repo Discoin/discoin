@@ -15,6 +15,9 @@ DESCRIPTION = (
     "`currencyId`. "
     "A currency that doesn't exist or was removed answers 404, and one your bot doesn't run answers 403. "
     "Your bot can settle any transaction into one of its currencies. "
+    "A bot owner can pause their bot's exchanges. Until they resume, a conversion into or out of any of its "
+    "currencies answers 400, and Pending transactions can still be settled. "
+    "A transaction still Pending 24 hours after it was submitted is Cancelled. "
     "A bot with no webhook URL takes its events with `POST /events/claim` and reports each one with "
     "`POST /events/{id}/result` and `{handled: true}` or `{handled: false}`. A claim leases its events for "
     "2 minutes. An unhandled event, or one never reported before its lease ran out, comes back after a backoff "
@@ -29,6 +32,8 @@ DESCRIPTION = (
     "The Test button on the bot owner page sends a `transaction.created` event with `test: true` and a made up "
     "transaction, so check `test` before paying out. Mark a test with `PATCH /transactions/{id}` like a real "
     "transaction: no coins move, and a test is unknown 10 minutes after it was sent. "
+    "A bot can also have a test token, which starts with `dsc_test_`. The outgoing transactions it sends are "
+    "simulated: no coins move, and the owner settles each one on the bot owner page. "
     "Errors always return `{status, message, field}`, with `field` naming the input at fault or null."
 )
 VALIDATION_SCHEMAS = ("HTTPValidationError", "ValidationError")

@@ -4,17 +4,18 @@ from decimal import Decimal
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from psycopg import Connection
 from psycopg.rows import DictRow
 
-from app.bots.tokens import CallingBotId
+from app.bots.sandbox import TestLedger
+from app.bots.tokens import Caller
 from app.core.database import Database, Now
 from app.core.errors import ApiError, not_found
 from app.core.models import CamelModel
 from app.core.validation import checked_discord_id
 from app.transactions.exchange import lock_exchange_sides, unknown_currency
-from app.transactions.ledger import create_transaction, undo_transaction
+from app.transactions.ledger import Order, create_transaction, undo_transaction
 from app.transactions.models import BotTransaction
 from app.transactions.queries import (
     CURRENCY_JOINS,
@@ -54,65 +55,101 @@ class BotCurrency:
     field: str
 
 
-@router.post("", status_code=201)
-def post_transaction(body: NewTransaction, bot: CallingBotId, db: Database, now: Now) -> BotTransaction:
-    user_id = checked_discord_id(body.user_id, "userId")
-    source = require_bot_currency(db, BotCurrency(bot, body.from_currency_id, "fromCurrencyId"))
-    created = create_transaction(db, user_id, source, body.to_currency_id, body.amount, now)
+@dataclass(frozen=True)
+class LiveLedger:
+    bot_id: UUID
+    db: Connection[DictRow]
+    now: datetime
 
-    return BotTransaction.model_validate(created)
+    def create(self, order: Order) -> BotTransaction:
+        created = create_transaction(self.db, order.user_id, order.source_id, order.target_id, order.amount, self.now)
+
+        return BotTransaction.model_validate(created)
+
+    def pending(self, currency_id: UUID | None) -> list[BotTransaction]:
+        if currency_id is None:
+            return list_pending_into_bot(self.db, self.bot_id)
+
+        return list_pending_into_currency(self.db, currency_id)
+
+    def undone(self, currency_id: UUID | None, limit: int) -> list[BotTransaction]:
+        return list_undone_for_bot(self.db, self.bot_id, currency_id, limit)
+
+    def mark_handled(self, transaction_id: UUID) -> None:
+        require_a_side_run_by(self.db, transaction_id, self.bot_id)
+        mark_undone_handled(self.db, transaction_id, self.bot_id, self.now)
+
+    def settle(self, transaction_id: UUID, status: MarkedStatus) -> BotTransaction:
+        test = lock_live_test(self.db, LiveTestLookup(test_id=transaction_id, bot_id=self.bot_id, now=self.now))
+        if test is not None:
+            return mark_pending_test(self.db, test, status, self.now)
+
+        transaction = lock_pending(self.db, require_received_by(self.db, transaction_id, self.bot_id))
+
+        if status == "Refunded":
+            settled = undo_transaction(self.db, transaction, "Refunded", self.now)
+        else:
+            settled = self.db.execute(
+                returning_with_currencies(
+                    "UPDATE transactions SET status = 'Completed', handled_at = %s WHERE id = %s"
+                ),
+                (self.now, transaction_id),
+            ).fetchone()
+
+        enqueue_sender_webhook(self.db, settled, self.now)
+
+        return BotTransaction.model_validate(settled)
+
+
+def ledger_of_caller(caller: Caller, db: Database, now: Now) -> LiveLedger | TestLedger:
+    if caller.uses_test_token:
+        return TestLedger(caller.id, db, now)
+
+    return LiveLedger(caller.id, db, now)
+
+
+Ledger = Annotated[LiveLedger | TestLedger, Depends(ledger_of_caller)]
+
+
+@router.post("", status_code=201)
+def post_transaction(body: NewTransaction, ledger: Ledger, db: Database) -> BotTransaction:
+    user_id = checked_discord_id(body.user_id, "userId")
+    source_id = require_bot_currency(db, BotCurrency(ledger.bot_id, body.from_currency_id, "fromCurrencyId"))
+
+    return ledger.create(Order(user_id, source_id, body.to_currency_id, body.amount))
 
 
 @router.get("/pending")
 def get_pending_transactions(
-    bot: CallingBotId, db: Database, currency_id: Annotated[UUID | None, Query(alias="currencyId")] = None
+    ledger: Ledger, db: Database, currency_id: Annotated[UUID | None, Query(alias="currencyId")] = None
 ) -> list[BotTransaction]:
-    if currency_id is None:
-        return list_pending_into_bot(db, bot)
+    if currency_id is not None:
+        require_bot_currency(db, BotCurrency(ledger.bot_id, currency_id, "currencyId"))
 
-    return list_pending_into_currency(db, require_bot_currency(db, BotCurrency(bot, currency_id, "currencyId")))
+    return ledger.pending(currency_id)
 
 
 @router.get("/undone")
 def get_undone_transactions(
-    bot: CallingBotId,
+    ledger: Ledger,
     db: Database,
     currency_id: Annotated[UUID | None, Query(alias="currencyId")] = None,
     limit: Annotated[int, Query(ge=1, le=LARGEST_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
 ) -> list[BotTransaction]:
     if currency_id is not None:
-        require_bot_currency(db, BotCurrency(bot, currency_id, "currencyId"))
+        require_bot_currency(db, BotCurrency(ledger.bot_id, currency_id, "currencyId"))
 
-    return list_undone_for_bot(db, bot, currency_id, limit)
+    return ledger.undone(currency_id, limit)
 
 
 @router.put("/{transaction_id}/handled", status_code=204)
-def put_transaction_handled(transaction_id: UUID, bot: CallingBotId, db: Database, now: Now) -> None:
-    require_a_side_run_by(db, transaction_id, bot)
-    mark_undone_handled(db, transaction_id, bot, now)
+def put_transaction_handled(transaction_id: UUID, ledger: Ledger) -> None:
+    ledger.mark_handled(transaction_id)
 
 
 @router.patch("/{transaction_id}")
-def patch_transaction(
-    transaction_id: UUID, body: TransactionUpdate, bot: CallingBotId, db: Database, now: Now
-) -> BotTransaction:
-    test = lock_live_test(db, LiveTestLookup(test_id=transaction_id, bot_id=bot, now=now))
-    if test is not None:
-        return mark_pending_test(db, test, body.status, now)
-
-    transaction = lock_pending(db, require_received_by(db, transaction_id, bot))
-
-    if body.status == "Refunded":
-        settled = undo_transaction(db, transaction, "Refunded", now)
-    else:
-        settled = db.execute(
-            returning_with_currencies("UPDATE transactions SET status = 'Completed', handled_at = %s WHERE id = %s"),
-            (now, transaction_id),
-        ).fetchone()
-
-    enqueue_sender_webhook(db, settled, now)
-
-    return BotTransaction.model_validate(settled)
+def patch_transaction(transaction_id: UUID, body: TransactionUpdate, ledger: Ledger) -> BotTransaction:
+    return ledger.settle(transaction_id, body.status)
 
 
 def mark_pending_test(

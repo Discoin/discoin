@@ -309,6 +309,83 @@ def test_daily_cap_ignores_refunded_transactions(
     assert send(client, bot_headers(connection, rich), pair, 500)["http"] == 201
 
 
+def test_daily_outgoing_cap_rejects_with_what_is_left_of_it(
+    client: TestClient, connection: psycopg.Connection, pair: tuple[UUID, UUID]
+) -> None:
+    rich, _ = pair
+    connection.execute("UPDATE currencies SET daily_outgoing_cap = 112.5 WHERE id = %s", (rich,))
+    headers = bot_headers(connection, rich)
+    send(client, headers, pair, 100)
+
+    rejected = send(client, headers, pair, 12.51)
+
+    assert (rejected["http"], rejected["field"], rejected["maxAmount"]) == (400, "amount", 12.5)
+    assert rejected["message"] == (
+        "This would take the user past RCH's daily outgoing cap. They can send at most 12.50 RCH right now."
+    )
+    assert send(client, headers, pair, 12.5)["http"] == 201
+
+
+def test_daily_outgoing_cap_lowered_below_what_was_sent_leaves_nothing(
+    client: TestClient, connection: psycopg.Connection, pair: tuple[UUID, UUID]
+) -> None:
+    rich, poor = pair
+    insert_transaction(connection, rich, poor, NOW)
+    connection.execute("UPDATE currencies SET daily_outgoing_cap = 50 WHERE id = %s", (rich,))
+
+    assert send(client, bot_headers(connection, rich), pair, 10)["maxAmount"] == 0
+
+
+def test_daily_outgoing_cap_counts_only_this_user_and_currency_in_the_last_day(
+    client: TestClient, connection: psycopg.Connection, pair: tuple[UUID, UUID]
+) -> None:
+    rich, poor = pair
+    connection.execute("UPDATE currencies SET daily_outgoing_cap = 100 WHERE id = %s", (rich,))
+    insert_transaction(connection, rich, poor, NOW - A_DAY)
+    insert_transaction(connection, poor, rich, NOW)
+    insert_transaction(connection, rich, poor, NOW - A_DAY + ONE_SECOND, user_id=OTHER_USER_ID)
+    headers = bot_headers(connection, rich)
+
+    assert send(client, headers, pair, 100)["http"] == 201
+    assert send(client, headers, pair, 10, user_id=OTHER_USER_ID)["http"] == 400
+
+
+@pytest.mark.parametrize("status", ["Refunded", "Cancelled"])
+def test_daily_outgoing_cap_ignores_undone_transactions(
+    client: TestClient, connection: psycopg.Connection, pair: tuple[UUID, UUID], status: str
+) -> None:
+    rich, poor = pair
+    connection.execute("UPDATE currencies SET daily_outgoing_cap = 100 WHERE id = %s", (rich,))
+    insert_transaction(connection, rich, poor, NOW, status=status)
+
+    assert send(client, bot_headers(connection, rich), pair, 100)["http"] == 201
+
+
+@pytest.mark.parametrize(
+    ("outgoing_cap", "max_amount", "cap_name"),
+    [(400, 400, "RCH's daily outgoing cap"), (600, 500.25, "POR's daily cap")],
+    ids=["outgoing is tighter", "incoming is tighter"],
+)
+def test_over_both_daily_caps_answers_with_the_tighter_one(
+    client: TestClient,
+    connection: psycopg.Connection,
+    pair: tuple[UUID, UUID],
+    outgoing_cap: int,
+    max_amount: float,
+    cap_name: str,
+) -> None:
+    rich, poor = pair
+    connection.execute("UPDATE currencies SET daily_outgoing_cap = %s WHERE id = %s", (outgoing_cap, rich))
+    connection.execute("UPDATE currencies SET daily_cap = 50 WHERE id = %s", (poor,))
+    headers = bot_headers(connection, rich)
+
+    rejected = send(client, headers, pair, 1000)
+
+    assert rejected["maxAmount"] == max_amount
+    assert cap_name in rejected["message"]
+    assert send(client, headers, pair, max_amount)["http"] == 201
+
+
 def test_pending_lists_incoming_transactions_for_the_currency(
     client: TestClient, connection: psycopg.Connection, pair: tuple[UUID, UUID]
 ) -> None:

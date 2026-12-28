@@ -32,6 +32,11 @@ const UNDONE_TRANSACTIONS = {
 };
 const EVENT_FEED = { id: "event-feed", title: "Event feed" };
 const WEBHOOKS = { id: "webhooks", title: "Webhooks" };
+const TESTING_OUTGOING = {
+  id: "testing-outgoing-transactions",
+  title: "Testing outgoing transactions",
+};
+const TEST_EVENTS_ID = "test-events";
 const LEADING_SECTIONS = [OVERVIEW, AUTHENTICATION, ERRORS, RATE_LIMITS];
 
 const ERROR_EXAMPLE = json({
@@ -69,13 +74,45 @@ const UNDONE_JOBS = [
   {
     status: "Cancelled",
     receiving:
-      "Stop waiting for it. Your bot never paid, so there is nothing to take back.",
+      "Stop waiting for it and don't pay it. If your bot already paid but didn't settle it within 24 hours, take the payout back from the user.",
     sending: GIVE_THE_AMOUNT_BACK,
   },
   {
     status: "Reversed",
     receiving: "Take the payout back from the user.",
     sending: GIVE_THE_AMOUNT_BACK,
+  },
+];
+
+const TEST_TOKEN_ANSWERS = [
+  {
+    endpoint: "POST /transactions",
+    answer:
+      "The same checks, errors and answer as live, with a payout from the current rate. No coins move.",
+  },
+  {
+    endpoint: "GET /transactions/undone",
+    answer: "Your Refunded and Cancelled test transactions.",
+  },
+  {
+    endpoint: "PUT /transactions/{id}/handled",
+    answer: "Marks one of your test transactions.",
+  },
+  {
+    endpoint: "GET /transactions/pending",
+    answer: "Always an empty list.",
+  },
+  {
+    endpoint: "PATCH /transactions/{id}",
+    answer: "404, because nothing comes in on a test token.",
+  },
+  {
+    endpoint: "POST /events/claim",
+    answer: "Always an empty list, also when your bot has a webhook URL.",
+  },
+  {
+    endpoint: "POST /events/{id}/result",
+    answer: "404.",
   },
 ];
 
@@ -136,6 +173,7 @@ function SectionLinks() {
         <SectionLink heading={UNDONE_TRANSACTIONS} />
         <SectionLink heading={EVENT_FEED} />
         <SectionLink heading={WEBHOOKS} />
+        <SectionLink heading={TESTING_OUTGOING} />
       </ul>
     </nav>
   );
@@ -188,6 +226,11 @@ function Authentication() {
         <li>
           Tokens from before bots existed no longer work. Generate a new one on
           the Bot owner page.
+        </li>
+        <li>
+          Your bot can also have a test token, which starts with{" "}
+          <code>dsc_test_</code>. The transactions it sends are simulated. See{" "}
+          <a href={`#${TESTING_OUTGOING.id}`}>{TESTING_OUTGOING.title}</a>.
         </li>
         <li>
           A missing or invalid token gets a <code>401</code>. A currency or
@@ -504,8 +547,8 @@ function Webhooks() {
         secret that starts with <code>whsec_</code>. Discoin posts an event to
         that URL whenever something happens to a transaction into one of your
         bot's currencies, and when a transaction out of one of them is settled
-        or undone. Webhooks only go to public https addresses. A bot with
-        a webhook URL gets its events there and can't read the event feed.
+        or undone. Webhooks only go to public https addresses. A bot with a
+        webhook URL gets its events there and can't read the event feed.
       </p>
 
       <h3>Events</h3>
@@ -513,11 +556,12 @@ function Webhooks() {
         <li>
           <code>transaction.created</code>: a user converted into one of your
           currencies. Pay them, then settle it with{" "}
-          <code>PATCH /transactions/{"{id}"}</code>.
+          <code>PATCH /transactions/{"{id}"}</code> within 24 hours.
         </li>
         <li>
           <code>transaction.cancelled</code>: a Pending transaction was
-          cancelled, for example because the user was blocked. Don't pay it.
+          cancelled, for example because your bot didn't settle it within 24
+          hours or because the user was blocked. Don't pay it.
         </li>
         <li>
           <code>transaction.reversed</code>: a Completed transaction was
@@ -561,7 +605,7 @@ function Webhooks() {
       </p>
       <CodeSample title="Body" code={WEBHOOK_EXAMPLE} label="Webhook payload" />
 
-      <h3>Test events</h3>
+      <h3 id={TEST_EVENTS_ID}>Test events</h3>
       <p>
         The Test button on the Bot owner page sends your bot a{" "}
         <code>transaction.created</code> event with <code>test</code> set to{" "}
@@ -616,9 +660,84 @@ function Webhooks() {
         redirect is retried, since redirects are not followed. Discoin tries 8
         times in all. The first retry comes after 1 minute and each wait
         doubles, up to 64 minutes before the last try, about 2 hours in total.
-        After that the transaction stays as it is, so poll{" "}
+        After that Discoin stops sending the event, so poll{" "}
         <code>GET /transactions/pending</code> and{" "}
         <code>GET /transactions/undone</code> to catch anything you missed.
+      </p>
+    </DocSection>
+  );
+}
+
+function TestTokenAnswersTable() {
+  const label = "What each endpoint does with a test token";
+
+  return (
+    <TableFrame label={label}>
+      <table class="data-table">
+        <caption class="visually-hidden">{label}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Endpoint</th>
+            <th scope="col">With the test token</th>
+          </tr>
+        </thead>
+        <tbody>
+          {TEST_TOKEN_ANSWERS.map(({ endpoint, answer }) => (
+            <tr key={endpoint}>
+              <td>
+                <code>{endpoint}</code>
+              </td>
+              <td>{answer}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableFrame>
+  );
+}
+
+function TestingOutgoingTransactions() {
+  return (
+    <DocSection heading={TESTING_OUTGOING}>
+      <p>
+        With a test token, your bot can send transactions and see them
+        completed, refunded or cancelled without touching the live exchange.
+        Your bot's code stays the same. Only its token changes.
+      </p>
+      <p>
+        A bot with real users must keep its live token. On a test token it would
+        take your users' coins and nothing would be traded, so give the test
+        token to a separate copy of your bot.
+      </p>
+      <ol>
+        <li>
+          Create the test token on the <a href="/owner">Bot owner page</a>.
+        </li>
+        <li>Run a copy of your bot with that token.</li>
+        <li>
+          Send a transaction with <code>POST /transactions</code>. It starts
+          Pending.
+        </li>
+        <li>
+          Find it under Test transactions on the Bot owner page, and complete,
+          refund or cancel it there.
+        </li>
+        <li>
+          If you refunded or cancelled it, your bot reads it in{" "}
+          <code>GET /transactions/undone</code>. Give the amount back, then mark
+          it with <code>PUT /transactions/{"{id}"}/handled</code>.
+        </li>
+      </ol>
+      <TestTokenAnswersTable />
+      <p>
+        A Completed test transaction only shows on the Bot owner page, because a
+        test transaction sends no <code>transaction.sent.*</code> event. Discoin
+        deletes a test transaction 24 hours after it was sent. The test token
+        also works while your bot's exchanges are paused.
+      </p>
+      <p>
+        To test incoming transactions, use{" "}
+        <a href={`#${TEST_EVENTS_ID}`}>Test events</a> with your live token.
       </p>
     </DocSection>
   );
@@ -647,6 +766,7 @@ export function Docs() {
           <UndoneTransactions />
           <EventFeed />
           <Webhooks />
+          <TestingOutgoingTransactions />
         </div>
       </div>
     </article>

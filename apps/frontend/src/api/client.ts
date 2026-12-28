@@ -22,6 +22,7 @@ import type {
   ReservePoint,
   ReverseRequest,
   SavedCurrency,
+  SettledTestStatus,
   StartedWebhookTest,
   Transaction,
   TransactionDetail,
@@ -72,13 +73,24 @@ export interface DiscoinApi {
     details: CurrencyDetails,
   ): Promise<Currency>;
   regenerateApiToken(botId: string): Promise<string>;
+  regenerateTestToken(botId: string): Promise<string>;
+  listTestTransactions(botId: string): Promise<Transaction[]>;
+  settleTestTransaction(
+    botId: string,
+    transactionId: string,
+    status: SettledTestStatus,
+  ): Promise<Transaction>;
   generateWebhookSecret(botId: string): Promise<string>;
   setWebhookUrl(botId: string, url: string): Promise<void>;
   removeWebhookUrl(botId: string): Promise<void>;
+  pauseExchanges(botId: string): Promise<void>;
+  resumeExchanges(botId: string): Promise<void>;
   startWebhookTest(botId: string): Promise<StartedWebhookTest>;
   getWebhookTest(botId: string, testId: string): Promise<WebhookTestProgress>;
   setDailyCap(currencyId: string, cap: number): Promise<void>;
   removeDailyCap(currencyId: string): Promise<void>;
+  setDailyOutgoingCap(currencyId: string, cap: number): Promise<void>;
+  removeDailyOutgoingCap(currencyId: string): Promise<void>;
   listPendingTransactions(botId: string): Promise<PendingTransaction[]>;
   resendWebhook(transactionId: string): Promise<void>;
   botBlocks(botId: string): BlockListApi;

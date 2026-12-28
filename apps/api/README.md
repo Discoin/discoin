@@ -5,7 +5,7 @@ FastAPI and PostgreSQL. Run every task through nx from the repo root.
 | Command | What it does |
 | --- | --- |
 | `npx nx run api:serve` | API on port 8000, reloading on changes |
-| `npx nx run api:worker` | Webhook delivery worker, which also deletes expired feed events and webhook tests |
+| `npx nx run api:worker` | Webhook delivery worker, which also cancels transactions left Pending for 24 hours and deletes expired feed events, webhook tests and test transactions |
 | `npx nx run api:seed` | Adds five sample currencies with a month of history |
 | `npx nx run api:test` | pytest against a real PostgreSQL |
 | `npx nx run api:lint` and `api:format-check` | ruff |
@@ -18,10 +18,10 @@ The code in `app/` is split by feature. Each feature keeps its routes next to it
 | --- | --- |
 | `core` | Settings, database access, errors, models shared by every feature, validation, logging, migrations, rate limits, OpenAPI and secret encryption |
 | `currencies` | The bonding curve, currency reads, history, the quote endpoint and the sample data seed |
-| `transactions` | Creating and undoing transactions (`ledger`), exchange checks, paged lists and the public feed |
+| `transactions` | Creating and undoing transactions (`ledger`), cancelling idle ones (`expiry`), exchange checks, paged lists and the public feed |
 | `auth` | Discord login and sessions |
 | `me` | The logged in user and their transactions |
-| `bots` | API tokens, the bot endpoints and the event feed |
+| `bots` | API and test tokens, the bot endpoints, the event feed and test transactions (`sandbox`) |
 | `webhooks` | Signing, the delivery queue, the worker and the public address check |
 | `owners` | Owner access and the bot owner settings |
 | `blocking` | Owner and admin blocks, previews and reversals |
@@ -82,9 +82,19 @@ Tell every bot integrator what changes for them:
 3. `GET /transactions/pending` takes an optional `?currencyId=`, the bot's own currency to list. Without it, the list covers all of the bot's currencies.
 4. A bot with several currencies uses one token and one webhook for all of them, and names the currency when it creates a transaction.
 
+## Deploying the Pending expiry release
+
+On its first pass after the deploy, the worker cancels every transaction that has been Pending for 24 hours or more. Count them first with this read only query:
+
+```
+docker compose exec -T db psql -U discoin -d discoin -c "SELECT o.abbreviation, count(*) FROM transactions t JOIN currencies o ON o.id = t.to_currency_id WHERE t.status = 'Pending' AND t.submitted_at <= now() - interval '24 hours' GROUP BY o.abbreviation ORDER BY count(*) DESC"
+```
+
+A bot that pays users but never marks their transactions Completed will have those transactions given back to the sender as well, so the user is paid twice. Tell the owners of the currencies in the result to mark every transaction they paid before you deploy, and to keep doing it within 24 hours from then on.
+
 ## Conventions
 
-- Errors are `{status, message, field}`, with `field` set to the input at fault or `null`. Over the daily cap, the 400 also carries `maxAmount`.
+- Errors are `{status, message, field}`, with `field` set to the input at fault or `null`. Over a daily cap, incoming or outgoing, the 400 also carries `maxAmount`, the most the user can convert now. Over both, it is the smaller of the two.
 - Money is a JSON number with at most 2 decimals.
 - A currency code (abbreviation) is exactly 3 or 4 letters A to Z. It is stored in capitals and looked up in any case.
 - `GET /auth/discord/login?next=/owner` returns the user to that page after login. `next` must be a path on the dashboard that starts with a single `/`; anything else (`//`, a scheme, backslashes, control characters) is a 400 on `next`.
@@ -101,9 +111,11 @@ A bot is a name, its Discord bot user ID and the Discord ID of its one owner. Ad
 
 - Every new currency needs a bot. A currency made before bots existed starts without one, and an admin picks its bot once from the edit form. After that the bot never changes and can't be cleared; the API answers 409 to any try, even with the same bot.
 - When a currency gets its bot, the currency's blocks move to the bot. Two currencies with different block lists on one bot merge, so a user blocked on one of them becomes blocked on all of the bot's currencies. If a user is blocked on both, the earliest block stays and the other is closed with `merged_into` pointing at it. Nothing is deleted.
-- A currency without a bot still trades. Its transactions are created Pending as usual, with the daily cap and reserves applied, but no webhook is sent because there is no bot to send it to. Once the bot is assigned, they show in the owner's pending list and in `GET /transactions/pending` for that currency. Nothing is sent afterwards for them, since a new bot has no webhook yet.
-- Changing a bot's owner clears its API token, webhook URL and webhook secret, drops webhooks still waiting to be sent and deletes its feed events. Blocks stay.
-- The API token, the webhook URL, the webhook secret, the blocked users and the pending list belong to the bot, under `/bots/{botId}/...`. The name, the abbreviation and the daily cap belong to each currency, under `/currencies/{currencyId}/...`.
+- A currency without a bot still trades. Its transactions are created Pending as usual, with the daily caps and reserves applied, but no webhook is sent because there is no bot to send it to. They wait at most 24 hours, like any other Pending transaction, and are then cancelled. If the bot is assigned before that, they show in the owner's pending list and in `GET /transactions/pending` for that currency. No `transaction.created` is sent for them afterwards, but the new bot does get `transaction.cancelled` if they expire.
+- Changing a bot's owner clears its API token, test token, webhook URL and webhook secret, drops webhooks still waiting to be sent and deletes its feed events. Blocks and a pause stay.
+- An owner can pause their bot's exchanges with `PUT /bots/{botId}/pause` and resume them with `DELETE /bots/{botId}/pause`. While a bot is paused, `POST /transactions` and `GET /quote` answer 400 for any conversion into or out of one of its currencies, with `field` set to the paused side. Nothing is cancelled: Pending transactions can still be settled, and webhooks, the event feed, resends, blocks with reversals, undone transactions and the Test button keep working. Test transactions still go through, see Test token. `GET /currencies` doesn't show the pause.
+- The API token, the test token, the webhook URL, the webhook secret, the pause, the blocked users and the pending list belong to the bot, under `/bots/{botId}/...`. The name, the abbreviation and the two daily caps belong to each currency, under `/currencies/{currencyId}/...`.
+- A currency can have two daily caps per user, each counting the user's Pending and Completed transactions of the last 24 hours. `dailyCap` is the most one user can receive in the currency, counted from `payout`. `dailyOutgoingCap` is the most one user can send out of it, counted from `amount`. The owner sets them with `PUT /currencies/{currencyId}/daily-cap` and `/daily-outgoing-cap`, and removes them with `DELETE` on the same paths.
 - An owner block covers every currency of the bot. A blocked user can't convert into or out of any of them. Blocking cancels the user's Pending transactions into or out of any of the bot's currencies, and can reverse Completed ones: incoming means into one of the bot's currencies, outgoing means out of one, and both means either.
 - A block made on a currency before it had a bot keeps applying to that currency until an admin assigns its bot, and then moves to the bot.
 
@@ -113,8 +125,16 @@ Bots send `Authorization: Bearer <token>`. The token identifies the bot, never a
 - `GET /transactions/pending` lists Pending transactions into any of the bot's currencies. Add `?currencyId=<id>` to list only that currency, which must be one of the bot's currencies.
 - `PATCH /transactions/{id}` with `{status: "Completed" | "Refunded"}` settles one whose destination is one of the bot's currencies. A refund runs the payout back through the curve.
 - `GET /transactions/undone` lists the undone transactions the bot has not marked handled, and `PUT /transactions/{id}/handled` marks one. See Undone transactions below.
-- A missing `fromCurrencyId` or a malformed `currencyId` is a 400 on that field, a currency that doesn't exist or was removed is a 404, and a currency of another bot, or of no bot, is a 403. A PATCH on a transaction into another bot's currency is a 403.
+- A missing `fromCurrencyId` or a malformed `currencyId` is a 400 on that field, an inactive currency or one whose bot is paused is a 400 on its side of a new transaction, a currency that doesn't exist or was removed is a 404, and a currency of another bot, or of no bot, is a 403. A PATCH on a transaction into another bot's currency is a 403.
 - A removed bot's token fails with the same 401 as an invalid token.
+
+## Pending transactions expire
+
+A transaction still Pending 24 hours after `submittedAt` becomes Cancelled, and its payout runs back through the curve like when an admin deactivates a currency. This holds for every Pending transaction, also when the receiving bot is offline or its currency has no bot.
+
+- The worker looks for them on every pass, about every 2 seconds, before it sends webhooks. It cancels them oldest first, each in its own database transaction. While the worker is stopped nothing expires, and the next pass catches up.
+- The receiving bot gets `transaction.cancelled` with no `triggeredBy`. The sending bot gets `transaction.sent.cancelled`, finds the transaction in `GET /transactions/undone` and gives the amount back.
+- A PATCH that comes after the cancellation is the usual 400 on `status`. A bot that paid the user but marks it too late has paid for a transaction that is also given back, so it marks right after paying.
 
 ## Undone transactions
 
@@ -125,7 +145,7 @@ This list, not the event feed and not webhooks, is how a bot recovers an undone 
 | Status | Receiving bot (into its currency) | Sending bot (out of its currency) |
 | --- | --- | --- |
 | Refunded | Not listed, the bot refunded it itself | Listed: give the amount back to the user |
-| Cancelled | Listed: stop waiting, the bot never paid | Listed: give the amount back to the user |
+| Cancelled | Listed: stop waiting and don't pay. If the bot paid but didn't mark it within 24 hours, take the payout back from the user | Listed: give the amount back to the user |
 | Reversed | Listed: take the payout back from the user | Listed: give the amount back to the user |
 
 - Items are the same shape as in `/transactions/pending`. The bot finds its side by comparing `fromCurrencyId` and `toCurrencyId` with its own currencies. A side belongs to the bot that runs that currency now.
@@ -141,6 +161,32 @@ This list, not the event feed and not webhooks, is how a bot recovers an undone 
 
 The marks are two nullable columns on `transactions`, `receiver_handled_at` and `sender_handled_at`. Marking is one row update that only fills an empty column, so it takes no currency lock and two racing marks keep the first time.
 
+## Test token
+
+Each bot can have a second token, the test token, which starts with `dsc_test_`. Outgoing transactions sent with it are simulated, so an owner can try completed, refunded and cancelled ones without touching the live exchange. The bot's code stays the same, only its token changes. A bot with real users must keep its live token, or it takes their coins and nothing is traded.
+
+| Endpoint | With the test token |
+| --- | --- |
+| `POST /transactions` | The same checks and errors as live, and a payout from the current rate. Writes only a `test_transactions` row: no reserve, history, webhook or event. Answers 201 with status Pending |
+| `GET /transactions/undone` | The bot's Refunded and Cancelled test transactions it has not marked handled, with the usual order, `currencyId` and `limit` |
+| `PUT /transactions/{id}/handled` | Marks one of the bot's test transactions. 400 when it is Pending or Completed, 404 for anything else |
+| `GET /transactions/pending` | Always an empty list, after the usual `currencyId` checks |
+| `PATCH /transactions/{id}` | 404, nothing comes in on a test token |
+| `POST /events/claim` | Always `{events: []}`, also when the bot has a webhook URL. `limit` is still checked |
+| `POST /events/{id}/result` | 404 |
+
+- `POST /bots/{botId}/test-token` answers `{token}` once and stores only its hash. A new test token replaces the old one and leaves the API token alone.
+- `GET /bots/{botId}/test-transactions` lists the bot's newest 50 test transactions, in the shape of the pending list.
+- `PATCH /bots/{botId}/test-transactions/{id}` with `{status: "Completed" | "Refunded" | "Cancelled"}` settles a Pending one. It is a 400 on `status` when it is no longer Pending, and a 404 when it is not this bot's.
+- A Completed test transaction only shows on the Bot owner page, because a test transaction writes no `transaction.sent.*` event.
+- Live transactions count toward the daily caps of a test transaction, but test transactions never count toward any cap.
+- A pause doesn't stop test transactions. An owner can pause the bot, fix it, try it with the test token and then resume.
+- The worker deletes a test transaction 24 hours after it was submitted.
+
+`find_calling_bot` in `bots/tokens.py` tells which of the two tokens a request carries. The transaction routes then work on a `LiveLedger` or a `TestLedger`, so neither can reach the other's rows. Both create through `allowed_payout` in `transactions/ledger.py`, which holds every rule both must pass. The pause check is only on the live path. A new bot route must check `uses_test_token` or use the ledger.
+
+To test incoming transactions, use the Test button. See Webhook test below.
+
 ## Removing bots and currencies
 
 Admins can remove a currency, or a bot together with all of its currencies. Removal can't be undone and there is no restore.
@@ -148,7 +194,7 @@ Admins can remove a currency, or a bot together with all of its currencies. Remo
 - Pending transactions into or out of the removed currencies are cancelled and refunded in the same database transaction as the removal. If any step fails, nothing is removed.
 - Nothing is deleted. The rows are marked removed, so transactions, history and blocks stay exact. Any request about a removed bot or currency answers 404, and a removed bot's token stops working at once.
 - A removed currency's abbreviation, and a removed bot's Discord ID, can be used again. The feeds tell the two apart through `fromCurrency` and `toCurrency`.
-- Removing one currency still delivers its `transaction.cancelled` webhooks to its bot, along with any already waiting. Removing a bot clears its token and webhook, drops its waiting webhooks and deletes its feed events. Its blocks stay as history and stop applying.
+- Removing one currency still delivers its `transaction.cancelled` webhooks to its bot, along with any already waiting. Removing a bot clears its tokens and webhook (the `bots_removed_have_no_credentials` constraint enforces it), drops its waiting webhooks and deletes its feed events. Its blocks stay as history and stop applying.
 
 ## Webhooks
 
@@ -164,7 +210,7 @@ Events for the sending bot, about a transaction out of one of its currencies. `t
 
 - `transaction.sent.completed`: the receiving bot paid the user and marked it Completed.
 - `transaction.sent.refunded`: the receiving bot marked it Refunded. Give the amount back to the user.
-- `transaction.sent.cancelled`: the Pending transaction was cancelled, by a block or because a currency was deactivated or removed. Give the amount back to the user.
+- `transaction.sent.cancelled`: the Pending transaction was cancelled, by a block, because it was still Pending after 24 hours, or because a currency was deactivated or removed. Give the amount back to the user.
 - `transaction.sent.reversed`: the Completed transaction was reversed by a block. Give the amount back to the user.
 
 A bot that runs both currencies gets both events. Creating a transaction sends no event to the sending bot, since it made the request. A sending currency that was removed, or that has no bot, gets no events. The sending side events of a block carry `triggeredBy` like the receiving side ones.
@@ -188,7 +234,7 @@ The Test button on the Bot owner page checks the whole round trip: the bot gets 
 
 Tests are rows in `webhook_tests`, which the worker deletes once they expire. On the webhook path the row is committed before the request is sent, so a bot that marks the test while it handles the webhook finds it, and the row is deleted again when the delivery fails. Marking a test locks only its own row, never a currency or a feed.
 
-A delivery gets 8 attempts: the first one and up to 7 retries, waiting 1 minute and doubling each time (1, 2, 4, 8, 16, 32 and 64 minutes, about 2 hours in total). Then it stops, and the transaction stays as it is for the bot to poll with `GET /transactions/pending` and `GET /transactions/undone`. Webhooks only go to public https addresses.
+A delivery gets 8 attempts: the first one and up to 7 retries, waiting 1 minute and doubling each time (1, 2, 4, 8, 16, 32 and 64 minutes, about 2 hours in total). Then it stops, and the bot finds the transaction by polling `GET /transactions/pending` and `GET /transactions/undone`. Webhooks only go to public https addresses.
 
 ## Event feed
 
@@ -197,7 +243,7 @@ A bot with no public address polls for its events instead. A bot uses a webhook 
 - `POST /events/claim?limit=<n>` takes the bot's due events and answers `{events: [...]}` in `id` order. Each event has the webhook body plus its try number, `{id, attempt, event, test, transaction, triggeredBy?}`, where `id` counts up per bot and `attempt` starts at 1. `limit` is 1 to 100 and defaults to 100. A full batch means more are waiting. It is a POST because claiming changes state.
 - A claim leases each event it returns: the event is hidden from later claims until the bot reports on it. An event the bot never reports on comes back after the 2 minute lease plus the backoff for that try, and the expired lease counts as a failed try.
 - `POST /events/{id}/result` with `{handled: true}` or `{handled: false}` answers 204. `handled` must be a JSON boolean, anything else is a 400. `true` finishes the event for good, and repeating it changes nothing. `false` brings the event back after the backoff, without waiting for the lease to end.
-- The backoff is the webhook schedule: 1 minute after the first try, doubling each time (1, 2, 4, 8, 16, 32 and 64 minutes). An event gets 8 tries, the first one and up to 7 retries. After a `false` on the last try, or a last try that was never reported, the event is dead: it is never returned again, and the transaction stays as it is for the bot to poll with `GET /transactions/pending` and `GET /transactions/undone`.
+- The backoff is the webhook schedule: 1 minute after the first try, doubling each time (1, 2, 4, 8, 16, 32 and 64 minutes). An event gets 8 tries, the first one and up to 7 retries. After a `false` on the last try, or a last try that was never reported, the event is dead: it is never returned again, and the bot finds the transaction by polling `GET /transactions/pending` and `GET /transactions/undone`.
 - A dead event can still be reported `handled: true`. `handled: false` on a handled or dead event is a 409: `This event is already finished.` Reporting an event the bot never claimed is a 409: `Claim this event before reporting it.` An unknown ID, another bot's event and a deleted event are a 404.
 - An event that failed never blocks the ones after it. Events can therefore reach the bot out of `id` order, so a handler must not depend on the order.
 - While the bot has a webhook URL, both routes answer 409: `This bot has a webhook URL, so its events go to the webhook. Remove the URL on the Bot owner page to read events here.` A client should stop instead of retrying.

@@ -7,7 +7,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-import app.admin.deactivation
+import app.transactions.ledger
 from app.transactions.ledger import create_transaction
 from tests.factories import ADMIN_ID, NOW, OWNER_ID, USER_ID, bot_of, create_currency, log_in, status_of
 from tests.webhooks.receiver import connect_webhook
@@ -93,7 +93,7 @@ def test_deactivation_is_all_or_nothing(
     first = convert(connection, gems, oats, 2)
     second = convert(connection, pebbles, oats, 1)
     before = reserves(connection)
-    real_undo = app.admin.deactivation.undo_transaction
+    real_undo = app.transactions.ledger.undo_transaction
     calls = []
 
     def fail_second_undo(*arguments: object) -> dict:
@@ -103,7 +103,7 @@ def test_deactivation_is_all_or_nothing(
 
         return real_undo(*arguments)
 
-    monkeypatch.setattr(app.admin.deactivation, "undo_transaction", fail_second_undo)
+    monkeypatch.setattr(app.transactions.ledger, "undo_transaction", fail_second_undo)
 
     with pytest.raises(RuntimeError, match="undo failed"):
         set_active(client, oats, False)
