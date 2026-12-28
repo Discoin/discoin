@@ -100,6 +100,17 @@ def find_transaction(db: Connection[DictRow], transaction_id: UUID) -> Transacti
     return Transaction.model_validate(row)
 
 
+def find_transaction_with_user(db: Connection[DictRow], transaction_id: UUID) -> BotTransaction:
+    row = db.execute(
+        f"SELECT {TRANSACTION_COLUMNS_WITH_USER} FROM transactions t {CURRENCY_JOINS} WHERE t.id = %s",
+        (transaction_id,),
+    ).fetchone()
+    if row is None:
+        raise not_found("transaction")
+
+    return BotTransaction.model_validate(row)
+
+
 def require_cursor_exists(db: Connection[DictRow], before: UUID | None) -> None:
     if before is None:
         return

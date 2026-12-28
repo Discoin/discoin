@@ -270,6 +270,36 @@ const TRANSACTIONS: EndpointGroup = {
       ],
     },
     {
+      id: "get-transaction",
+      method: "GET",
+      path: "/transactions/{id}",
+      purpose:
+        "Returns one transaction that your bot sent or received, in any status. Use it to show a user what became of their transaction.",
+      needsToken: true,
+      fields: [
+        {
+          name: "id",
+          location: "Path",
+          type: "UUID",
+          required: true,
+          description: "The transaction's ID.",
+        },
+      ],
+      request: `curl ${API_URL}/transactions/${TRANSACTION_ID} \\
+  -H "Authorization: Bearer $DISCOIN_TOKEN"`,
+      responseStatus: "200 OK",
+      response: json(COMPLETED_TRANSACTION),
+      errors: [
+        { status: 400, when: "id is not a UUID." },
+        MISSING_TOKEN,
+        {
+          status: 403,
+          when: "Neither currency of the transaction is one of your bot's.",
+        },
+        { status: 404, when: "No transaction has that ID." },
+      ],
+    },
+    {
       id: "patch-transaction",
       method: "PATCH",
       path: "/transactions/{id}",

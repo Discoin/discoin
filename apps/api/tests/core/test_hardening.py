@@ -285,7 +285,7 @@ def test_openapi_lists_only_the_endpoints_bots_use(client: TestClient) -> None:
         "/transactions/{transaction_id}/handled",
     ]
     assert sorted(paths["/transactions"]) == ["get", "post"]
-    assert sorted(paths["/transactions/{transaction_id}"]) == ["patch"]
+    assert sorted(paths["/transactions/{transaction_id}"]) == ["get", "patch"]
 
 
 def test_the_schema_behind_the_dashboard_proxy_loads_under_its_prefix(client: TestClient) -> None:

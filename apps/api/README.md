@@ -123,6 +123,7 @@ Bots send `Authorization: Bearer <token>`. The token identifies the bot, never a
 
 - `POST /transactions` with `{userId, fromCurrencyId, toCurrencyId, amount}` converts from `fromCurrencyId`, which must be one of the bot's currencies.
 - `GET /transactions/pending` lists Pending transactions into any of the bot's currencies. Add `?currencyId=<id>` to list only that currency, which must be one of the bot's currencies.
+- `GET /transactions/{id}` reads one transaction the bot sent or received, in any status, in the shape of the pending list. It is a 403 for one between other bots and a 404 for an unknown one. The dashboard reads the same path without a token, see `transactions/detail.py`, so the bot route only matches requests with an `Authorization` header.
 - `PATCH /transactions/{id}` with `{status: "Completed" | "Refunded"}` settles one whose destination is one of the bot's currencies. A refund runs the payout back through the curve.
 - `GET /transactions/undone` lists the undone transactions the bot has not marked handled, and `PUT /transactions/{id}/handled` marks one. See Undone transactions below.
 - A missing `fromCurrencyId` or a malformed `currencyId` is a 400 on that field, an inactive currency or one whose bot is paused is a 400 on its side of a new transaction, a currency that doesn't exist or was removed is a 404, and a currency of another bot, or of no bot, is a 403. A PATCH on a transaction into another bot's currency is a 403.
@@ -170,6 +171,7 @@ Each bot can have a second token, the test token, which starts with `dsc_test_`.
 | `POST /transactions` | The same checks and errors as live, and a payout from the current rate. Writes only a `test_transactions` row: no reserve, history, webhook or event. Answers 201 with status Pending |
 | `GET /transactions/undone` | The bot's Refunded and Cancelled test transactions it has not marked handled, with the usual order, `currencyId` and `limit` |
 | `PUT /transactions/{id}/handled` | Marks one of the bot's test transactions. 400 when it is Pending or Completed, 404 for anything else |
+| `GET /transactions/{id}` | One of the bot's test transactions. 404 for anything else |
 | `GET /transactions/pending` | Always an empty list, after the usual `currencyId` checks |
 | `PATCH /transactions/{id}` | 404, nothing comes in on a test token |
 | `POST /events/claim` | Always `{events: []}`, also when the bot has a webhook URL. `limit` is still checked |

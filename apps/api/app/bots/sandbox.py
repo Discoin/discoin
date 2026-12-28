@@ -55,6 +55,19 @@ class TestLedger:
 
         return BotTransaction.model_validate(created)
 
+    def find(self, transaction_id: UUID) -> BotTransaction:
+        row = self.db.execute(
+            f"""
+            SELECT {TRANSACTION_COLUMNS_WITH_USER} FROM test_transactions t {CURRENCY_JOINS}
+            WHERE t.id = %s AND t.bot_id = %s
+            """,
+            (transaction_id, self.bot_id),
+        ).fetchone()
+        if row is None:
+            raise not_found("transaction")
+
+        return BotTransaction.model_validate(row)
+
     def pending(self, currency_id: UUID | None) -> list[BotTransaction]:
         return []
 

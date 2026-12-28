@@ -99,6 +99,10 @@ const TEST_TOKEN_ANSWERS = [
     answer: "Marks one of your test transactions.",
   },
   {
+    endpoint: "GET /transactions/{id}",
+    answer: "One of your test transactions, 404 for a real one.",
+  },
+  {
     endpoint: "GET /transactions/pending",
     answer: "Always an empty list.",
   },

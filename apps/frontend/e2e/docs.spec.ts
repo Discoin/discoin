@@ -11,6 +11,7 @@ const DOCUMENTED_ENDPOINTS = [
   "GET /quote",
   "POST /transactions",
   "GET /transactions/pending",
+  "GET /transactions/{id}",
   "PATCH /transactions/{id}",
   "GET /transactions/undone",
   "PUT /transactions/{id}/handled",

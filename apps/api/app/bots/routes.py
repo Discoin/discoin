@@ -5,8 +5,12 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.routing import APIRoute
 from psycopg import Connection
 from psycopg.rows import DictRow
+from starlette.datastructures import Headers
+from starlette.routing import Match
+from starlette.types import Scope
 
 from app.bots.sandbox import TestLedger
 from app.bots.tokens import Caller
@@ -22,6 +26,7 @@ from app.transactions.queries import (
     DEFAULT_PAGE_SIZE,
     LARGEST_PAGE_SIZE,
     UndoneMark,
+    find_transaction_with_user,
     list_pending_into_bot,
     list_pending_into_currency,
     list_undone_for_bot,
@@ -66,6 +71,11 @@ class LiveLedger:
         created = create_transaction(self.db, order.user_id, order.source_id, order.target_id, order.amount, self.now)
 
         return BotTransaction.model_validate(created)
+
+    def find(self, transaction_id: UUID) -> BotTransaction:
+        require_a_side_run_by(self.db, transaction_id, self.bot_id)
+
+        return find_transaction_with_user(self.db, transaction_id)
 
     def pending(self, currency_id: UUID | None) -> list[BotTransaction]:
         if currency_id is None:
@@ -143,6 +153,22 @@ def get_undone_transactions(
     return ledger.undone(currency_id, limit)
 
 
+class BearerRoute(APIRoute):
+    def matches(self, scope: Scope) -> tuple[Match, Scope]:
+        if "authorization" not in Headers(scope=scope):
+            return Match.NONE, {}
+
+        return super().matches(scope)
+
+
+def get_bot_transaction(transaction_id: UUID, ledger: Ledger) -> BotTransaction:
+    return ledger.find(transaction_id)
+
+
+# The dashboard reads the same path with a session, so this route must only match requests that carry a token.
+router.add_api_route("/{transaction_id}", get_bot_transaction, methods=["GET"], route_class_override=BearerRoute)
+
+
 @router.put("/{transaction_id}/handled", status_code=204)
 def put_transaction_handled(transaction_id: UUID, ledger: Ledger, action: UndoneAction | None = None) -> None:
     ledger.mark_handled(transaction_id, action)
@@ -210,7 +236,7 @@ def require_a_side_run_by(db: Connection[DictRow], transaction_id: UUID, bot_id:
         raise not_found("transaction")
 
     if bot_id not in (transaction["sending_bot_id"], transaction["receiving_bot_id"]):
-        raise ApiError(403, "Only the bots sending or receiving this transaction can mark it handled.")
+        raise ApiError(403, "Only the bots sending or receiving this transaction can do that.")
 
 
 def lock_pending(db: Connection[DictRow], transaction: dict[str, Any]) -> dict[str, Any]:

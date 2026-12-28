@@ -203,7 +203,7 @@ One type, `DiscoinClient`. It is created with these options, passed the way the 
 | --- | --- | --- |
 | `token` | none, required | The bot's API token or test token |
 | `baseUrl` | `https://discoin.dev/api` | No slash at the end. Remove one if given |
-| `timeoutSeconds` | 30 | Above 0. Limit for one attempt, from connecting to the last byte of the answer |
+| `timeoutSeconds` | 30 | Above 0. Limit for one attempt, from connecting to the last byte of the answer. If the HTTP client also has a shorter limit for connecting that can't be changed, leave it |
 | `maxRetries` | 5 | 0 or more. How many times a failed request is sent again. 0 turns retries off |
 | `liveFeed` | true | Whether this client handles the transactions of the bot. Turn it off when something else handles them, and this client only creates transactions. See section 9 |
 | `logger` | the global logger of the language, or standard error if it has none, as in C#, PHP and Ruby | Leave the option out if libraries of that language always use a global logger. Where loggers have names, the name is `discoin` |
@@ -239,6 +239,7 @@ One type, `DiscoinClient`. It is created with these options, passed the way the 
 | `getCurrency(abbreviation)` | `GET /currencies/{abbreviation}` | no | Currency |
 | `getQuote(fromCurrency, toCurrency, amount)` | `GET /quote?fromCurrencyId=&toCurrencyId=&amount=` | no | money, the `payout` field |
 | `createTransaction(newTransaction)` | `POST /transactions` with `userId`, `fromCurrencyId`, `toCurrencyId` and `amount` | token | Transaction |
+| `getTransaction(id)` | `GET /transactions/{id}` | token | Transaction |
 | `listPendingTransactions(currency?)` | `GET /transactions/pending?currencyId=` | token | list of Transaction |
 | `completeTransaction(id)` | `PATCH /transactions/{id}` with `{"status": "Completed"}` | token | Transaction |
 | `refundTransaction(id)` | `PATCH /transactions/{id}` with `{"status": "Refunded"}` | token | Transaction |
@@ -258,7 +259,7 @@ One type, `DiscoinClient`. It is created with these options, passed the way the 
 - The lookups follow the general retry rules of section 7, also for `createTransaction`. Nothing was created yet when one fails.
 - An error of the API names its own fields: `fromCurrencyId` stands for the `fromCurrency` argument, `toCurrencyId` for `toCurrency`, and `currencyId` for `currency`. Pass `field` on as it came.
 
-A normal bot calls `run`, `createTransaction`, `getQuote`, `listCurrencies` and `getCurrency`. A client with `liveFeed` off doesn't need `run`. `run` uses the methods from `listPendingTransactions` to `markTransactionHandled` by itself. They are public for bots that need something else, and their documentation comments say so.
+A normal bot calls `run`, `createTransaction`, `getTransaction`, `getQuote`, `listCurrencies` and `getCurrency`. A client with `liveFeed` off doesn't need `run`. `run` uses the methods from `listPendingTransactions` to `markTransactionHandled` by itself. They are public for bots that need something else, and their documentation comments say so.
 
 What the documentation comment of each method must tell its users:
 
@@ -267,6 +268,7 @@ What the documentation comment of each method must tell its users:
 - **Every method that takes an abbreviation**: 404 when no active currency has it. An empty one, `.` and `..` raise the bad argument error of section 4 before any request, so a bot that passes on what a user typed handles that error too.
 - **getQuote**: what the conversion would pay right now. The rate moves with every trade, so the real payout can differ.
 - **createTransaction**: `fromCurrency` must be one of the bot's own currencies. `amount` is above 0, at most 1,000,000,000, with at most 2 decimals. Take the coins from the user first. See section 7 for what to do when it fails. Don't cancel it: a call that is cancelled after it was sent may still have created the transaction, so treat it like an `OutcomeUnknownError`.
+- **getTransaction**: one transaction the bot sent or received, in any status. Good for showing a user what became of theirs. It also returns the transactions of other users, so compare `userId` with the user who asks before showing it. 403 when it belongs to other bots, 404 when it doesn't exist. Don't move coins because of its answer: that happens in `onTransactionReceived` and `onTransactionUndone`. With a test token, only the bot's own test transactions exist.
 - **listPendingTransactions**: transactions into the bot's currencies that wait for it, oldest first. All of them, without pages. `currency` keeps only those into that currency of the bot.
 - **completeTransaction, refundTransaction**: only for a Pending transaction into one of the bot's currencies. A 400 means it is no longer Pending.
 - **listUndoneTransactions**: oldest undone first, on both sides. Give coins back and take them back from this list, not from events, and only as `action` says. `limit` is 1 to 100, and the API uses 50 without one. An entry stays on the list until it is marked, so there are no pages. `currency` keeps only the entries where that currency is the bot's side. Transactions of an inactive or removed currency only show without it.
@@ -377,6 +379,7 @@ The documentation comment of `onTransactionUndone` tells users: raise only when 
 
 - It is a WebSocket to `<baseUrl>/events/live`, with `ws` for `http` and `wss` for `https`, and with the `Authorization` and `User-Agent` headers. `timeoutSeconds` limits how long connecting may take.
 - Every message of the API is text with a JSON object, `{"events": [...]}`: a list of 0 to 100 TransactionEvent. The library sends no messages.
+- Messages that came in before the connection closed are handled first, in order. Then the close code counts.
 - The first message comes right after connecting. It says that the API accepted the bot, and it holds the events that were waiting. An open connection alone says nothing yet, because the API refuses a bot by closing the connection after opening it.
 - An empty list means the connection is alive. The API sends one after at most 15 seconds without an event. When 60 seconds of waiting bring no message, the connection is lost, even if nothing says so. Only a message counts, not a WebSocket ping: the API also pings every 20 seconds, and a timeout that starts again at every ping never ends.
 - Every event is reported with `POST /events/{id}/result` and `{"handled": true}` or `{"handled": false}`, sent like a method of section 5 that returns nothing. `true` finishes the event. `false` brings it back after 1 minute, then 2, 4, 8, 16, 32 and 64. After 8 tries the API stops sending it.
@@ -388,7 +391,7 @@ The documentation comment of `onTransactionUndone` tells users: raise only when 
 | 4429 | Too many requests from this IP address | Waits 60 seconds and connects again |
 | Any other, no code, or no connection at all | The network, the API or its proxy failed | Waits and connects again |
 
-The wait before connecting again is 1 second, then 2, 4, 8, 16, and never more than 30. It starts at 1 again after a connection that brought a message. There is no limit on the tries, and `maxRetries` doesn't apply. Log each one as a warning, in this form: `The live feed was interrupted: <reason>. Connecting again in 2 seconds`.
+The wait before connecting again is 1 second, then 2, 4, 8, 16, and never more than 30. It starts at 1 again after a connection that brought a message the library could read. The 60 seconds after a 4429 don't count as one of these waits. There is no limit on the tries, and `maxRetries` doesn't apply. Log each one as a warning, in this form: `The live feed was interrupted: <reason>. Connecting again in 2 seconds`.
 
 ### The loop
 

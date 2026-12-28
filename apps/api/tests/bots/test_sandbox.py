@@ -126,6 +126,20 @@ def test_a_test_transaction_leaves_everything_live_untouched(sandbox: Sandbox, r
     assert sandbox.rows_of(*LIVE_TABLES) == before
 
 
+def test_each_token_reads_only_its_own_kind_of_transaction(sandbox: Sandbox) -> None:
+    simulated = sandbox.send(sandbox.test).json()
+    live = sandbox.send(sandbox.live).json()
+
+    def read(headers: Headers, transaction: dict) -> Response:
+        return sandbox.client.get(f"/transactions/{transaction['id']}", headers=headers)
+
+    assert read(sandbox.test, simulated).json() == simulated
+    assert read(sandbox.live, live).json() == live
+    assert read(sandbox.test, live).status_code == 404
+    assert read(sandbox.live, simulated).status_code == 404
+    assert read(sandbox.other_test, simulated).status_code == 404
+
+
 def block_the_user(sandbox: Sandbox) -> None:
     sandbox.connection.execute(
         "INSERT INTO blocks (user_id, reason, blocked_by, blocked_at) VALUES (%s, 'spam', %s, %s)",
