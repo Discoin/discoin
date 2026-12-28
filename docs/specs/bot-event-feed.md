@@ -137,6 +137,8 @@ Check every other place (docs examples, README, tests, mocks) for amounts shown 
 
 ## Phase 2 outline (only if polling volume or latency matters; reuses the table and cursor unchanged)
 
+Built as a WebSocket at `/events/live` instead of server sent events. The API README describes it under Live feed. The outline below is the old plan.
+
 - Server sent events on one long `GET /events/stream`, `Last-Event-ID` as the cursor, comment ping every 15 s, one live connection per token (a new one replaces the old). Refused with the same 409 when a URL is set.
 - Async route that does not hold a pooled connection while streaming; one shared poller per API process fans out to connected bots.
 - Close an open stream on token regeneration, bot removal, owner change and when a webhook URL is saved.

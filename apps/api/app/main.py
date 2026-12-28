@@ -19,7 +19,9 @@ from app.auth.discord import DiscordOAuth
 from app.auth.sessions import SESSION_COOKIE, hash_secret
 from app.blocking import routes as blocking_routes
 from app.bots import events as event_routes
+from app.bots import live as live_routes
 from app.bots import routes as bot_routes
+from app.bots.live import FeedSignals
 from app.core.config import Settings
 from app.core.errors import error_response, install_error_handlers
 from app.core.logs import configure_logging
@@ -47,6 +49,7 @@ BOT_FACING_ROUTES = (
     transaction_routes,
     bot_routes,
     event_routes,
+    live_routes,
 )
 DASHBOARD_ROUTES = (
     auth_routes,
@@ -70,6 +73,7 @@ def create_app() -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         prepare_database(settings)
 
+        feed_signals = FeedSignals(settings.database_url)
         pool = ConnectionPool(conninfo=settings.database_url, kwargs={"row_factory": dict_row}, open=False)
         with (
             httpx.Client(timeout=OUTBOUND_TIMEOUT_SECONDS) as http,
@@ -80,12 +84,15 @@ def create_app() -> FastAPI:
             try:
                 pool.open(wait=True)
                 app.state.db_pool = pool
+                feed_signals.start()
+                app.state.feed_signals = feed_signals
                 app.state.webhook_sender = WebhookSender(webhook_http, app.state.secret_box)
                 app.state.discord = DiscordOAuth(
                     settings.discord_client_id, settings.discord_client_secret, settings.discord_redirect_uri, http
                 )
                 yield
             finally:
+                feed_signals.stop()
                 pool.close()
                 redis.close()
 

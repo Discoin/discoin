@@ -238,7 +238,21 @@ A delivery gets 8 attempts: the first one and up to 7 retries, waiting 1 minute 
 
 ## Event feed
 
-A bot with no public address polls for its events instead. A bot uses a webhook or the event feed, never both. Each event is written to one place, chosen when it happens: the webhook queue if the bot it goes to has a webhook URL at that moment, the bot's feed if it has none. That holds for every event in Webhooks above, a resend and a test.
+A bot with no public address gets its events from its feed instead, over a live connection or by asking for them. A bot uses a webhook or the event feed, never both. Each event is written to one place, chosen when it happens: the webhook queue if the bot it goes to has a webhook URL at that moment, the bot's feed if it has none. That holds for every event in Webhooks above, a resend and a test.
+
+### Live feed
+
+`/events/live` is a WebSocket. The bot connects with its normal `Authorization` header, and Discoin sends each event down the connection the moment it happens.
+
+- Every message from Discoin is `{events: [...]}`, with the same events as `POST /events/claim`, at most 100 per message. The first message comes right after connecting and holds what was waiting. An empty list means the connection is alive: one comes after at most 15 seconds without an event. A client that hears nothing for 60 seconds should connect again.
+- A sent event is claimed, so the rules for leases, tries and results below apply to it. The bot reports it with `POST /events/{id}/result`. Discoin ignores anything the bot sends over the connection.
+- Discoin always accepts the connection and then closes it with a code when it refuses the bot: 4401 for a missing or wrong token, 4409 while the bot has a webhook URL, 4429 for too many requests from one address. The close reason is the text the other routes answer. A regenerated token or a saved webhook URL closes an open feed within 15 seconds, and no event goes out before that check.
+- A test token can connect, but gets no events.
+- With several connections for one bot, each event goes to one of them.
+- Every event write sends a `NOTIFY bot_events` with the bot's ID in the same database transaction. Each API process has one connection that listens for it and wakes the feeds of that bot. If that connection is lost, the process logs it and opens a new one, and the feeds look for events every 15 seconds until then.
+- The API pings each connection every 20 seconds and closes it when no answer comes for 120 seconds. A proxy in front of the API has to pass on the `Upgrade` and `Connection` headers, as the dashboard's nginx does.
+
+### Claims and results
 
 - `POST /events/claim?limit=<n>` takes the bot's due events and answers `{events: [...]}` in `id` order. Each event has the webhook body plus its try number, `{id, attempt, event, test, transaction, triggeredBy?}`, where `id` counts up per bot and `attempt` starts at 1. `limit` is 1 to 100 and defaults to 100. A full batch means more are waiting. It is a POST because claiming changes state.
 - A claim leases each event it returns: the event is hidden from later claims until the bot reports on it. An event the bot never reports on comes back after the 2 minute lease plus the backoff for that try, and the expired lease counts as a failed try.
@@ -253,7 +267,7 @@ A bot with no public address polls for its events instead. A bot uses a webhook 
 - Removing the webhook URL makes the feed work again, starting empty. Events already queued for the webhook stay there and fail with `The webhook URL was removed.` until they run out of retries.
 - In both directions, `GET /transactions/pending` and `GET /transactions/undone` are how a bot catches up.
 - A bot can get an event twice: after stopping between handling and reporting, after a lease that ran out while it was still working, or after a resend. Handlers must be idempotent by transaction ID: skip a transaction ID and event name already handled. When `attempt` is above 1, the bot should also check that the transaction is still Pending before paying out.
-- A bot should claim about every 2 seconds and report on every event it claimed. On start it reads `GET /transactions/pending` and `GET /transactions/undone` first, since the feed only goes back 24 hours.
+- A bot should use the live feed, or claim about every 2 seconds, and report on every event it gets. On start it reads `GET /transactions/pending` and `GET /transactions/undone` first, since the feed only goes back 24 hours.
 - A regenerated API token keeps the events and their results. Changing the bot's owner or removing the bot deletes its events.
 
 Each bot has one row in `bot_feeds` holding its event counter. Each event in `bot_events` has a `state` (`pending`, `handled` or `dead`), its `attempt` count and `next_attempt_at`; a claim moves `next_attempt_at` past the lease instead of keeping a separate lease column. Every event write for a bot locks that row until its transaction commits, after all currency and transaction row locks, and in bot ID order when one request writes for several bots. A reader therefore never sees an event before one with a lower ID. The webhook URL is read under the same lock, so an event racing a URL change still takes one path.

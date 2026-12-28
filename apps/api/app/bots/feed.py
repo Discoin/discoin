@@ -9,6 +9,7 @@ from psycopg.types.json import Jsonb
 from app.webhooks.webhook_tests import delete_expired_tests
 
 RETENTION = timedelta(hours=24)
+EVENTS_CHANNEL = "bot_events"
 
 
 def lock_feed(db: Connection[DictRow], bot_id: UUID) -> None:
@@ -39,6 +40,7 @@ def add_event(db: Connection[DictRow], bot_id: UUID, payload: dict[str, Any], no
         """,
         (bot_id, numbered["last_event_id"], payload["event"], Jsonb(payload), now, now),
     )
+    db.execute("SELECT pg_notify(%s, %s)", (EVENTS_CHANNEL, str(bot_id)))
 
     return numbered["last_event_id"]
 

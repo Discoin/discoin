@@ -451,19 +451,57 @@ function EventFeed() {
   return (
     <DocSection heading={EVENT_FEED}>
       <p>
-        The event feed is for bots with no public address. Your bot asks{" "}
-        <code>POST /events/claim</code> for what happened to transactions into
-        its currencies, with its normal API token, then tells Discoin whether it
-        handled each event. It needs no URL, no secret and no signature check.
+        The event feed is for bots with no public address. Your bot opens a live
+        connection with its normal API token, and Discoin sends each event down
+        it the moment it happens. Your bot then tells Discoin whether it handled
+        the event. It needs no URL, no secret and no signature check.
       </p>
       <p>
         A bot uses a webhook or the event feed, not both. While your bot has a
-        webhook URL, every event goes to the webhook and both feed endpoints
-        answer <code>409</code>. Treat that as final: stop polling and remove
-        the URL on the Bot owner page, or use the webhook.
+        webhook URL, every event goes to the webhook, the live connection closes
+        with code <code>4409</code> and both feed endpoints answer{" "}
+        <code>409</code>. Treat that as final: stop and remove the URL on the
+        Bot owner page, or use the webhook.
       </p>
 
-      <h3>Polling</h3>
+      <h3>Live connection</h3>
+      <ol>
+        <li>
+          Open a WebSocket to <code>wss://discoin.dev/api/events/live</code>{" "}
+          with your <code>Authorization</code> header.
+        </li>
+        <li>
+          Every message is <code>{'{"events": [...]}'}</code>. The first one
+          comes right after connecting and holds what was waiting. The events
+          are the ones listed under Webhooks, plus <code>attempt</code>, the
+          number of this try.
+        </li>
+        <li>
+          After the first message, read <code>GET /transactions/pending</code>{" "}
+          and <code>GET /transactions/undone</code> and handle what is there.
+        </li>
+        <li>
+          For each event, send <code>POST /events/{"{id}"}/result</code> with{" "}
+          <code>{'{"handled": true}'}</code> once your bot handled it, or{" "}
+          <code>{'{"handled": false}'}</code> when it could not.
+        </li>
+        <li>
+          A message with no events means the connection is alive. One comes at
+          least every 15 seconds, so connect again when you hear nothing for 60
+          seconds.
+        </li>
+      </ol>
+      <p>
+        Discoin closes the connection with code <code>4401</code> for a missing
+        or wrong token and <code>4429</code> for too many requests. After any
+        other close, wait a moment and connect again.
+      </p>
+
+      <h3>Without a live connection</h3>
+      <p>
+        A bot that can't use a WebSocket can ask for its events. They are the
+        same events with the same rules.
+      </p>
       <ol>
         <li>
           When your bot starts, read <code>GET /transactions/pending</code> and{" "}

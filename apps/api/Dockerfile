@@ -24,4 +24,4 @@ USER app
 
 EXPOSE 8000
 
-CMD ["/app/.venv/bin/uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--root-path", "/api", "--no-access-log"]
+CMD ["/app/.venv/bin/uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--root-path", "/api", "--no-access-log", "--ws-ping-timeout", "120"]

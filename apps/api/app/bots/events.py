@@ -55,7 +55,11 @@ def claim_events(reader: FeedReader, db: Database, now: Now, limit: str | None =
     if reader.uses_test_token:
         return EventBatch(events=[])
 
-    due = {"bot_id": reader.id, "now": now, "last_try": LAST_TRY}
+    return EventBatch(events=take_due_events(db, reader.id, now, batch_size))
+
+
+def take_due_events(db: Connection[DictRow], bot_id: UUID, now: datetime, limit: int) -> list[dict[str, Any]]:
+    due = {"bot_id": bot_id, "now": now, "last_try": LAST_TRY}
     bury_events_out_of_tries(db, due)
     claimed = db.execute(
         """
@@ -77,13 +81,13 @@ def claim_events(reader: FeedReader, db: Database, now: Now, limit: str | None =
         """,
         {
             **due,
-            "limit": batch_size,
+            "limit": limit,
             "lease": LEASE,
             "delays_by_attempt": [retry_delay(attempt) for attempt in range(1, LAST_TRY + 1)],
         },
     ).fetchall()
 
-    return EventBatch(events=[{"id": row["id"], "attempt": row["attempt"], **row["payload"]} for row in claimed])
+    return [{"id": row["id"], "attempt": row["attempt"], **row["payload"]} for row in claimed]
 
 
 def bury_events_out_of_tries(db: Connection[DictRow], due: dict[str, Any]) -> None:

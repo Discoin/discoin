@@ -21,19 +21,19 @@ A field has the name it has in the JSON, in the spelling of the language: `fromC
 
 ### Language choices
 
-| Language | Style | HTTP | JSON | Money type | Logger |
-| --- | --- | --- | --- | --- | --- |
-| TypeScript, JavaScript | async, ES modules, Node 20 or later | built in `fetch` | built in | `Decimal` from `decimal.js` | `console` |
-| Python | `asyncio`, Python 3.10 or later | `aiohttp` | built in | `Decimal` | `logging` |
-| C# | `async`, .NET 8 or later | `HttpClient` | `System.Text.Json` | `decimal` | `ILogger` from `Microsoft.Extensions.Logging.Abstractions` |
-| Java | blocking, Java 17 or later | `java.net.http` | Jackson | `BigDecimal` | `System.Logger` |
-| Kotlin | `suspend` functions | `java.net.http` | `kotlinx.serialization` | `BigDecimal` | `System.Logger` |
-| Go | blocking, `context.Context` first | `net/http` | `encoding/json` | `decimal.Decimal` from `github.com/shopspring/decimal` | `*slog.Logger` |
-| Rust | async on `tokio` | `reqwest` | `serde_json` | `Decimal` from `rust_decimal` | `tracing` |
-| PHP | blocking, PHP 8.2 or later | cURL extension | built in | `BigDecimal` from `brick/math` | `LoggerInterface` from `psr/log` |
-| Ruby | blocking | `net/http` | built in | `BigDecimal` | `Logger` |
+| Language | Style | HTTP | WebSocket | JSON | Money type | Logger |
+| --- | --- | --- | --- | --- | --- | --- |
+| TypeScript, JavaScript | async, ES modules, Node 22 or later | built in `fetch` | built in `WebSocket`, with its `headers` option | built in | `Decimal` from `decimal.js` | `console` |
+| Python | `asyncio`, Python 3.10 or later | `aiohttp` | `aiohttp` | built in | `Decimal` | `logging` |
+| C# | `async`, .NET 8 or later | `HttpClient` | `ClientWebSocket` | `System.Text.Json` | `decimal` | `ILogger` from `Microsoft.Extensions.Logging.Abstractions` |
+| Java | blocking, Java 17 or later | `java.net.http` | `java.net.http` | Jackson | `BigDecimal` | `System.Logger` |
+| Kotlin | `suspend` functions | `java.net.http` | `java.net.http` | `kotlinx.serialization` | `BigDecimal` | `System.Logger` |
+| Go | blocking, `context.Context` first | `net/http` | `github.com/coder/websocket` | `encoding/json` | `decimal.Decimal` from `github.com/shopspring/decimal` | `*slog.Logger` |
+| Rust | async on `tokio` | `reqwest` | `tokio-tungstenite` | `serde_json` | `Decimal` from `rust_decimal` | `tracing` |
+| PHP | blocking, PHP 8.2 or later | cURL extension | `phrity/websocket` | built in | `BigDecimal` from `brick/math` | `LoggerInterface` from `psr/log` |
+| Ruby | blocking | `net/http` | `async-websocket` | built in | `BigDecimal` | `Logger` |
 
-For any other language: use async if most libraries of that language are async, use the standard library for HTTP and JSON if it has them, and otherwise the most used package for each. In every language, the only runtime dependencies are the packages of the table, or the ones the user chose instead, and the usual date and time package where the standard library has none.
+For any other language: use async if most libraries of that language are async, use the standard library for HTTP, WebSocket and JSON if it has them, and otherwise the most used package for each. In every language, the only runtime dependencies are the packages of the table, or the ones the user chose instead, and the usual date and time package where the standard library has none.
 
 In an async library, the methods a bot overrides (section 8) are async too.
 
@@ -42,7 +42,7 @@ In an async library, the methods a bot overrides (section 8) are async too.
 The third party packages in the table, such as `aiohttp` or Jackson, are the default. If you know a better one for this language, propose it to the user **before you write code**:
 
 - Name the package and say in one or two sentences what it does better for this library.
-- Propose it only if the library can still do everything in this document with it. For an HTTP package, that means above all telling a connection that was never made from one that broke (section 7), a limit on the whole attempt, reusing connections and never repeating a POST by itself.
+- Propose it only if the library can still do everything in this document with it. For an HTTP package, that means above all telling a connection that was never made from one that broke (section 7), a limit on the whole attempt, reusing connections and never repeating a POST by itself. A WebSocket package has to send request headers, give the close code and reason, and take messages of 1 MB.
 - The user decides. Never switch on your own. Without an answer, use the table.
 - For a language that isn't in the table, propose the packages you need in the same way, and go on with your proposal if there is no answer.
 
@@ -89,7 +89,7 @@ Discoin writes an **event** for each side of a transaction:
 | Sending bot | `transaction.sent.cancelled` | It became Cancelled |
 | Sending bot | `transaction.sent.reversed` | It became Reversed |
 
-A bot that runs both currencies gets the events of both sides. A bot gets no event for creating a transaction. A bot gets its events from its **live feed**, called event feed in the API: it claims them with a request every 2 seconds and reports what it did with each one.
+A bot that runs both currencies gets the events of both sides. A bot gets no event for creating a transaction. A bot gets its events from its **live feed**: it opens one connection, and the API sends each event down it the moment it happens. The bot never asks for events. It only reports what it did with each one.
 
 The live feed can be closed for a bot, because its owner has the events sent to a URL of their own. The transactions of that bot are then handled there, and the library MUST NOT touch them. It is only used to create transactions. Section 9 says how.
 
@@ -203,7 +203,7 @@ One type, `DiscoinClient`. It is created with these options, passed the way the 
 ### Requests
 
 - Send `Accept: application/json` and `User-Agent: discoin-<language>/<version of the library>`. The language is one of `javascript` (also for TypeScript), `python`, `csharp`, `java`, `kotlin`, `go`, `rust`, `php` or `ruby`, or the lowercase name of another language. Headers the HTTP client adds by itself are fine.
-- Send `Authorization: Bearer <token>` on the methods marked "token" in section 5, and on no others.
+- Send `Authorization: Bearer <token>` on the methods marked "token" in section 5 and on the live feed, and on nothing else.
 - Send bodies as JSON with `Content-Type: application/json`. A request without a body has no `Content-Type`.
 - Percent encode every value placed in a path or a query.
 - A path value that is empty, `.` or `..` raises the language's usual error for a bad argument, without a request. URL rules would turn it into another route.
@@ -228,8 +228,6 @@ One type, `DiscoinClient`. It is created with these options, passed the way the 
 | `refundTransaction(id)` | `PATCH /transactions/{id}` with `{"status": "Refunded"}` | token | Transaction |
 | `listUndoneTransactions(currency?, limit?)` | `GET /transactions/undone?currencyId=&limit=` | token | list of Transaction |
 | `markTransactionHandled(id)` | `PUT /transactions/{id}/handled`, no body | token | nothing |
-| `claimEvents(limit?)` | `POST /events/claim?limit=`, no body | token | list of TransactionEvent, from the `events` field |
-| `reportEvent(id, handled)` | `POST /events/{id}/result` with `{"handled": true}` or `{"handled": false}` | token | nothing |
 | `run()` | section 9 | token | nothing, runs until stopped |
 
 `newTransaction` has the fields `userId`, `fromCurrency`, `toCurrency` and `amount`, all required. Pass them by name: as an object, keyword arguments or a struct. Group optional arguments the way the language usually does.
@@ -244,7 +242,7 @@ One type, `DiscoinClient`. It is created with these options, passed the way the 
 - The lookups follow the general retry rules of section 7, also for `createTransaction`. Nothing was created yet when one fails.
 - An error of the API names its own fields: `fromCurrencyId` stands for the `fromCurrency` argument, `toCurrencyId` for `toCurrency`, and `currencyId` for `currency`. Pass `field` on as it came.
 
-A normal bot calls `run`, `createTransaction`, `getQuote`, `listCurrencies` and `getCurrency`. A client with `liveFeed` off doesn't need `run`. `run` uses the methods from `listPendingTransactions` to `reportEvent` by itself. They are public for bots that need something else, and their documentation comments say so.
+A normal bot calls `run`, `createTransaction`, `getQuote`, `listCurrencies` and `getCurrency`. A client with `liveFeed` off doesn't need `run`. `run` uses the methods from `listPendingTransactions` to `markTransactionHandled` by itself. They are public for bots that need something else, and their documentation comments say so.
 
 What the documentation comment of each method must tell its users:
 
@@ -257,8 +255,6 @@ What the documentation comment of each method must tell its users:
 - **completeTransaction, refundTransaction**: only for a Pending transaction into one of the bot's currencies. A 400 means it is no longer Pending.
 - **listUndoneTransactions**: oldest undone first, on both sides. Give coins back and take them back from this list, not from events. `limit` is 1 to 100, and the API uses 50 without one. A transaction stays on the list until it is marked, so there are no pages. `currency` keeps only those where that currency is the bot's side. Transactions of an inactive or removed currency only show without it.
 - **markTransactionHandled**: safe to repeat.
-- **claimEvents**: hides the returned events from later claims for 2 minutes. `limit` is 1 to 100, and the API uses 100 without one. If one event can't be decoded, the call raises `InvalidDataError` for all of them.
-- **reportEvent**: `true` finishes the event. `false` brings it back later: after 1 minute, then 2, 4, 8, 16, 32 and 64. After 8 tries the API stops sending it.
 
 ## 6. Errors
 
@@ -300,9 +296,7 @@ Statuses:
 | 400 | An input is wrong, a currency is inactive or paused by its owner, a daily cap is reached, or the transaction is not in the right state |
 | 401 | The token is missing or not valid |
 | 403 | The currency or transaction belongs to another bot, or the user is blocked |
-| 404 | The currency, transaction or event doesn't exist |
-| 409 | On the live feed: it is closed for this bot, or the event was never claimed or is already finished |
-| 422 | `limit` of `claimEvents` is out of range |
+| 404 | The currency or transaction doesn't exist |
 | 429 | More than 1200 requests in a minute from this IP address. `Retry-After` says how long to wait |
 | 5xx | The API or its proxy failed |
 
@@ -323,7 +317,7 @@ Anything else is raised at once.
 - After `maxRetries` retries, raise the last error.
 - Log each retry as a warning, in this form: `GET /currencies failed: <printed text of the error>. Retrying in 2 seconds`. The path is without the base URL and the query.
 
-After a lost answer, a repeated `completeTransaction` or `refundTransaction` can answer 400, because the first one did arrive. The methods don't hide that. `run` deals with it, see section 9. In the same way, a repeated `reportEvent` can answer 409, and the events of a claim whose answer was lost come back by themselves a few minutes later.
+After a lost answer, a repeated `completeTransaction` or `refundTransaction` can answer 400, because the first one did arrive. The methods don't hide that. `run` deals with it, see section 9.
 
 ### createTransaction
 
@@ -349,7 +343,7 @@ A bot makes its own class from `DiscoinClient` and overrides what happens to a t
 | `onTransactionUndone(transaction)`, required | Transaction | A transaction on either side was Refunded, Cancelled or Reversed. Give back and take back coins | nothing |
 | `onTransactionPaid(transaction)`, optional | EventTransaction | The other bot paid the user of a transaction this bot sent. Moves no coins, good for a message to the user. Does nothing if not overridden | nothing |
 
-- **Raising** means "not done". The transaction comes again within about a minute, or later for `onTransactionPaid`. Raising is anything that ends the method other than returning: also a panic in Go or Rust, an `Error` in PHP, and a cancel or timeout error from inside the method while `run` itself was not stopped. It is logged with the transaction ID and never ends `run`. A request to end the whole program, like `sys.exit` or Ctrl+C in Python, is not one of them: let it through.
+- **Raising** means "not done". The transaction comes again after about a minute, also for `onTransactionPaid`. Raising is anything that ends the method other than returning: also a panic in Go or Rust, an `Error` in PHP, and a cancel or timeout error from inside the method while `run` itself was not stopped. It is logged with the transaction ID and never ends `run`. A request to end the whole program, like `sys.exit` or Ctrl+C in Python, is not one of them: let it through.
 - Any other answer from `onTransactionReceived`, nothing included, counts as raising. A bot that forgets to return must not complete anything.
 - The same transaction can come more than once, for example when the bot stopped between paying and answering. Section 10 shows how a bot deals with that.
 - `run` calls `onTransactionReceived` and `onTransactionUndone` one at a time, never two at once.
@@ -361,7 +355,26 @@ The documentation comment of `onTransactionUndone` tells users: raise only when 
 
 ## 9. run
 
-`run()` handles the transactions of the bot until it is stopped. It starts the live feed by itself.
+`run()` handles the transactions of the bot until it is stopped. It opens the live feed, and the API sends the events. Nothing here asks for events, and the lists are only read when there is a reason to.
+
+### The connection
+
+- It is a WebSocket to `<baseUrl>/events/live`, with `ws` for `http` and `wss` for `https`, and with the `Authorization` and `User-Agent` headers. `timeoutSeconds` limits how long connecting may take.
+- Every message of the API is text with a JSON object, `{"events": [...]}`: a list of 0 to 100 TransactionEvent. The library sends no messages.
+- The first message comes right after connecting. It says that the API accepted the bot, and it holds the events that were waiting. An open connection alone says nothing yet, because the API refuses a bot by closing the connection after opening it.
+- An empty list means the connection is alive. The API sends one after at most 15 seconds without an event. When 60 seconds of waiting bring no message, the connection is lost, even if nothing says so.
+- Every event is reported with `POST /events/{id}/result` and `{"handled": true}` or `{"handled": false}`, sent like a method of section 5 that returns nothing. `true` finishes the event. `false` brings it back after 1 minute, then 2, 4, 8, 16, 32 and 64. After 8 tries the API stops sending it.
+
+| Close code | Meaning | What `run` does |
+| --- | --- | --- |
+| 4401 | The token is missing, wrong or was replaced | Raises `ApiError` with status 401, the close reason as `message`, and null for the other fields |
+| 4409 | The live feed is closed for this bot | Logs the warning below and returns |
+| 4429 | Too many requests from this IP address | Waits 60 seconds and connects again |
+| Any other, no code, or no connection at all | The network, the API or its proxy failed | Waits and connects again |
+
+The wait before connecting again is 1 second, then 2, 4, 8, 16, and never more than 30. It starts at 1 again after a connection that brought a message. There is no limit on the tries, and `maxRetries` doesn't apply. Log each one as a warning, in this form: `The live feed was interrupted: <reason>. Connecting again in 2 seconds`.
+
+### The loop
 
 ```
 run():
@@ -369,18 +382,24 @@ run():
     if onTransactionReceived or onTransactionUndone isn't overridden: raise the language's usual error
 
     repeat until stopped:
-        events = claimEvents(limit 100)
-            on ApiError with status 409: log the warning below, return
-        for each event, in the order received, one at a time:
-            handled = handleEvent(event)
-                it raises: log an error with the event ID, handled = false
-            reportEvent(event.id, handled)
-                on DiscoinError: log a warning with the event ID, go to the next one
+        connect
+        for each message, in the order received, one at a time, until the connection ends:
+            for each event of the message, in order, one at a time:
+                handled = handleEvent(event)
+                    it raises: log an error with the event ID, handled = false
+                report the event
+                    on DiscoinError: log a warning with the event ID, go to the next one
 
-        if this is the first claim that worked, or handleEvent asked for a new pass, or the last pass ended 60 seconds ago or more:
-            settlePending()
-            settleUndone()
-        else if fewer than 100 events came: wait 2 seconds
+            if a pass is due:
+                settlePending()
+                settleUndone()
+        do what the table above says
+
+A pass is due:
+    after the first message of each connection
+    after a message with an event for which handleEvent asked for one
+    60 seconds after a pass that left something undone, at the next message
+    with a test token, also 60 seconds after any pass, at the next message, because a test token gets no events
 
 settlePending():
     for each transaction of listPendingTransactions(), in the order received, one at a time:
@@ -413,18 +432,19 @@ handleEvent(event):
 `settlePending`, `settleUndone` and `handleEvent` are not public. Their names are only for this document.
 
 - An event is only a signal to look at the lists now. The lists are the truth, so nothing is lost when an event is missed, comes twice or comes late.
-- **A claim always comes first.** The lists are only read after a claim that worked, because only that proves that this client is the one to handle the transactions. If something else handles them, reading the lists would pay users twice.
-- **Items that can't be decoded:** `run` decodes each item of a list or claim on its own. A bad one is logged as an error and skipped, and a bad event is reported as `false` if it has an integer `id`.
-- **Failed lists and claims:** an `ApiError` with a 3xx or 4xx status other than 429 ends `run` and is raised. It doesn't get better by waiting: a 401 means the token is wrong. The 409 on a claim, below, is the one exception. After any other `DiscoinError`, also for an answer without a list, log an error, wait 30 seconds, and go back to the claim. A pass that ended on a failed list is still due, so both lists are read after the next claim that works.
+- **The first message comes first.** The lists are never read before it, because only that message proves that this client is the one to handle the transactions. If something else handles them, reading the lists would pay users twice.
+- **A pass left something undone** when a list couldn't be read, or when a transaction on it wasn't completed, refunded or marked. A 400 on completing or refunding doesn't count.
+- **Items that can't be decoded:** `run` decodes each item of a list and each event of a message on its own. A bad one is logged as an error and skipped, and a bad event is reported as `false` if it has an integer `id`. A message that isn't an object with a list called `events` ends the connection, like a network failure.
+- **Failed lists:** an `ApiError` with a 3xx or 4xx status other than 429 ends `run` and is raised. It doesn't get better by waiting. After any other `DiscoinError`, also for an answer without a list, log an error and go on. The pass comes again after 60 seconds.
 - **With `liveFeed` off,** `run` returns at once. It sends no request, calls no method of the bot, logs nothing, and doesn't ask for the methods to be overridden. The client is then only used to create transactions, get quotes and list currencies.
-- **When the live feed is closed for this bot,** the API answers the claim with a 409. `run` logs one warning with exactly this text, with the option name in the spelling of the language, and returns. At the start, that is before it read a list or called a method of the bot. When the feed is closed later, `run` ends the same way at its next claim.
+- **When the live feed is closed for this bot,** the API closes the connection with 4409. `run` logs one warning with exactly this text, with the option name in the spelling of the language, and returns. At the start, that is before it read a list or called a method of the bot. When the feed is closed later, the connection ends within 15 seconds.
 
 ```
 The live feed is off: Discoin sends the events of this bot to the URL set on the Bot owner page, so this client handles no transactions. Remove that URL to use the live feed, or turn off the liveFeed option to hide this warning.
 ```
 
-- **Stopping** uses the language's way to cancel, and `run` then ends the way a cancelled call ends in that language. In a language without one, such as PHP or Ruby, `run` takes an optional function `shouldStop`. It is called before each item and once a second during every wait, retry waits of a list or claim included, and `run` returns when it answers true.
-- A stop never cuts a transaction or event in half. From the call of a method of the bot until its answer, mark or report was sent, retries included, both finish. Then `run` ends.
+- **Stopping** uses the language's way to cancel, and `run` then ends the way a cancelled call ends in that language. In a language without one, such as PHP or Ruby, `run` takes an optional function `shouldStop`. It is called before each item and once a second during every wait, for a message, before connecting again and between retries of a list, and `run` returns when it answers true.
+- A stop never cuts a transaction or event in half. From the call of a method of the bot until its answer, mark or report was sent, retries included, both finish. Then `run` closes the connection with code 1000 and ends.
 - Call `run` once per bot, in one place.
 
 ## 10. Using it in a bot
@@ -511,8 +531,8 @@ main:
 Its comment tells users what they can try:
 
 - Press Test on the Bot owner page. The library answers the test and logs it.
-- Convert into one of the bot's currencies from another bot. `RECEIVED` appears within a few seconds.
-- With a test token, send a transaction and cancel it on the Bot owner page. `CANCELLED` appears within a minute, because a test token gets no events.
+- Convert into one of the bot's currencies from another bot. `RECEIVED` appears at once.
+- With a test token, send a transaction and cancel it on the Bot owner page. `CANCELLED` appears after about a minute, because a test token gets no events.
 - If the live feed is closed for the bot, the library warns about it, and the program ends.
 
 ### Test token
@@ -529,7 +549,7 @@ To test incoming transactions, the owner presses Test on the Bot owner page. Tha
 
 ## 11. Tests
 
-Write these tests against a local HTTP server, inside the test process or in one the tests start, never against the real API. Waits MUST NOT really pass in tests: put the wait, and the clock that measures the 60 seconds between two passes, behind something the tests can replace and record. That seam is internal, not a public option.
+Write these tests against a local server for HTTP and WebSocket, inside the test process or in one the tests start, never against the real API. Waits MUST NOT really pass in tests: put the wait, and the clock that measures the 60 seconds of section 9, behind something the tests can replace and record. That seam is internal, not a public option.
 
 Base data for the tests:
 
@@ -557,7 +577,7 @@ Base data for the tests:
 
 6. A timestamp without a fraction and one with 6 digits both decode to the right moment in UTC.
 7. An unknown status, an unknown event name and an extra field are kept or ignored, without an error. The base event decodes to all its fields, with a null `triggeredBy`. With a `handledAt` and with `"triggeredBy": {"kind": "owner", "botId": "019a8b20-1a01-7c10-9e01-6a1b2c3d4e01"}` added, both decode too.
-8. A transaction without `payout`, one with a number as `userId`, and a claimed event without `attempt` raise `InvalidDataError`.
+8. A transaction without `payout` and one with a number as `userId` raise `InvalidDataError`. An event without `attempt` is logged as an error and reported as `false`.
 9. A 204 with a JSON content type and no body is a success.
 
 **Errors and retries**
@@ -573,11 +593,11 @@ Base data for the tests:
 **run**
 
 17. A pending transaction goes to `onTransactionReceived`. The answer `Completed` completes it and `Refunded` refunds it. A method that raises, and one that returns nothing, send neither, and the next transaction is still handed over.
-18. `run` raises the `ApiError` when a claim answers 401 or 302. When the first claim answers 409, `run` logs the warning of section 9 once and returns, without having read a list or called a method of the bot. It goes on after a claim that failed with a 500 on every try, with one more wait of 30 and without reading a list before the next claim, and after a 400 on completing.
-19. A `transaction.created` event is reported as `true`, and the pending list is read again without a wait. After fewer than 100 events that ask for nothing it waits 2 seconds, and after 100 it claims again at once. Without any event, the lists are read again after 60 seconds.
+18. When the API closes the first connection with 4409, `run` logs the warning of section 9 once and returns. With 4401 it raises an `ApiError` with status 401 and the close reason. In both cases transactions wait on both lists, and `run` has not read a list or called a method of the bot.
+19. A message with a `transaction.created` event reports it as `true` and reads both lists again. A message without events doesn't. After a method that raised, the lists are read again at the first message after 60 seconds, and with a test token after every 60 seconds.
 20. A transaction whose `onTransactionUndone` returned is marked handled. One where it raised and one that can't be decoded are not marked, and the next one is still handed over.
 21. A test event is completed, and `onTransactionReceived` isn't called. A `transaction.sent.completed` event calls `onTransactionPaid`, and is reported as `false` when that raises.
-22. `run` ends when it is stopped during a wait. When stopped while `onTransactionReceived` runs, the transaction is still completed and no other method of the bot is called.
+22. `run` ends when it is stopped while it waits for a message, and when it is stopped while it waits to connect again. When stopped while `onTransactionReceived` runs, the transaction is still completed and no other method of the bot is called.
 
 **Tokens**
 
@@ -597,10 +617,15 @@ Base data for the tests:
 27. `run` raises before any request when `onTransactionReceived` or `onTransactionUndone` isn't overridden, and the same client can still list the currencies. Skip this one in a language without inheritance.
 28. With `liveFeed` off, `run` returns at once, sends no request and logs nothing, also when no method is overridden. The same client can still create a transaction.
 
+**Connection**
+
+29. The live feed is opened once, with the token header, at `/events/live` of the base URL. While it is quiet, `run` sends no request at all, however many empty messages come.
+30. After a connection that broke, `run` connects again after 1 second and reads both lists after the first message. When no connection can be made, the waits are 1, 2, 4, 8, 16, 30 and 30. After 60 seconds without a message it connects again too, and after a 4429 it waits 60 seconds.
+
 ## 12. Done means
 
 - Every type, method and error of this document exists, with the same names in the spelling of the language.
-- All 28 tests of section 11 exist and pass. Name or number them so that each can be found.
+- All 30 tests of section 11 exist and pass. Name or number them so that each can be found.
 - The formatter and linter that are standard for the language pass.
 - Every public name has a documentation comment.
 - The package is called `discoin`, or the closest name the language allows. Its first version is 0.1.0. It has no license unless you were told one, and you point that out at the end.
@@ -619,7 +644,7 @@ Don't build any of these:
 - Calculating payouts in the library. Always ask for a quote.
 - Storage, saved state or duplicate detection. Those belong to the bot, next to its coins.
 - A method to override for every event name. The three of section 8 are enough, and more would let a bot move coins twice.
-- Any other way to receive events than the live feed.
+- Any other way to receive events than the live feed. The API can also hand events out one request at a time, with `POST /events/claim`. Don't use it.
 - Discord integration.
 - Circuit breakers, queues of requests or rate limiting on the client side.
 - Reading the token from an environment variable or a file. Only the example does that.
