@@ -213,6 +213,25 @@ export function createHttpApi(): DiscoinApi {
 
       return issued.token;
     },
+    regenerateTestToken: async (botId) => {
+      const issued = await request<{ token: string }>(
+        "POST",
+        `/bots/${segment(botId)}/test-token`,
+      );
+
+      return issued.token;
+    },
+    listTestTransactions: (botId) =>
+      request<Transaction[]>(
+        "GET",
+        `/bots/${segment(botId)}/test-transactions`,
+      ),
+    settleTestTransaction: (botId, transactionId, status) =>
+      request<Transaction>(
+        "PATCH",
+        `/bots/${segment(botId)}/test-transactions/${segment(transactionId)}`,
+        { status },
+      ),
     generateWebhookSecret: async (botId) => {
       const issued = await request<{ secret: string }>(
         "POST",
@@ -227,6 +246,9 @@ export function createHttpApi(): DiscoinApi {
       }),
     removeWebhookUrl: (botId) =>
       command("DELETE", `/bots/${segment(botId)}/webhook-url`),
+    pauseExchanges: (botId) => command("PUT", `/bots/${segment(botId)}/pause`),
+    resumeExchanges: (botId) =>
+      command("DELETE", `/bots/${segment(botId)}/pause`),
     startWebhookTest: (botId) =>
       request<StartedWebhookTest>(
         "POST",
@@ -243,6 +265,15 @@ export function createHttpApi(): DiscoinApi {
       }),
     removeDailyCap: (currencyId) =>
       command("DELETE", `/currencies/${segment(currencyId)}/daily-cap`),
+    setDailyOutgoingCap: (currencyId, cap) =>
+      command("PUT", `/currencies/${segment(currencyId)}/daily-outgoing-cap`, {
+        dailyOutgoingCap: cap,
+      }),
+    removeDailyOutgoingCap: (currencyId) =>
+      command(
+        "DELETE",
+        `/currencies/${segment(currencyId)}/daily-outgoing-cap`,
+      ),
     listPendingTransactions: (botId) =>
       request<PendingTransaction[]>(
         "GET",

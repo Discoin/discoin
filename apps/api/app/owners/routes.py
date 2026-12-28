@@ -9,7 +9,8 @@ from psycopg import sql
 
 from app.auth.sessions import LoggedInUser
 from app.bots.feed import add_event, clear_feed, lock_feed
-from app.bots.tokens import issue_api_token
+from app.bots.sandbox import SettledStatus, list_test_transactions, settle_test_transaction
+from app.bots.tokens import issue_api_token, issue_test_token
 from app.core.database import Database, Now
 from app.core.errors import ApiError, not_found
 from app.core.models import CamelModel, JsonDecimal
@@ -173,12 +174,15 @@ class BotWithCurrencies(CamelModel):
 
 class BotSettings(CamelModel):
     has_api_token: bool
+    has_test_token: bool
     has_webhook_secret: bool
     webhook_url: str | None
+    exchanges_paused: bool
 
 
 class CurrencySettings(CamelModel):
     daily_cap: JsonDecimal | None
+    daily_outgoing_cap: JsonDecimal | None
 
 
 class DetailsUpdate(CamelModel):
@@ -190,12 +194,20 @@ class ApiToken(CamelModel):
     token: str
 
 
+class TestTransactionUpdate(CamelModel):
+    status: SettledStatus
+
+
 class WebhookUrlUpdate(CamelModel):
     webhook_url: str
 
 
 class DailyCapUpdate(CamelModel):
     daily_cap: Decimal
+
+
+class DailyOutgoingCapUpdate(CamelModel):
+    daily_outgoing_cap: Decimal
 
 
 @router.get("/owner/bots")
@@ -219,8 +231,8 @@ def get_owned_bots(user: LoggedInUser, db: Database, now: Now) -> list[BotWithCu
 def get_bot_settings(owned: OwnedBot, db: Database) -> BotSettings:
     row = db.execute(
         """
-        SELECT api_token_hash IS NOT NULL AS has_api_token, webhook_secret_sealed IS NOT NULL AS has_webhook_secret,
-            webhook_url
+        SELECT api_token_hash IS NOT NULL AS has_api_token, test_token_hash IS NOT NULL AS has_test_token,
+            webhook_secret_sealed IS NOT NULL AS has_webhook_secret, webhook_url, exchanges_paused
         FROM bots WHERE id = %s
         """,
         (owned.bot_id,),
@@ -231,7 +243,9 @@ def get_bot_settings(owned: OwnedBot, db: Database) -> BotSettings:
 
 @router.get("/currencies/{currency_id}/settings")
 def get_settings(owned: OwnedCurrency, db: Database) -> CurrencySettings:
-    row = db.execute("SELECT daily_cap FROM currencies WHERE id = %s", (owned.currency_id,)).fetchone()
+    row = db.execute(
+        "SELECT daily_cap, daily_outgoing_cap FROM currencies WHERE id = %s", (owned.currency_id,)
+    ).fetchone()
 
     return CurrencySettings.model_validate(row)
 
@@ -248,6 +262,23 @@ def update_details(owned: OwnedCurrencyForWrite, body: DetailsUpdate, db: Databa
 @router.post("/bots/{bot_id}/api-token")
 def regenerate_api_token(owned: OwnedBotForWrite, db: Database) -> ApiToken:
     return ApiToken(token=issue_api_token(db, owned.bot_id))
+
+
+@router.post("/bots/{bot_id}/test-token")
+def regenerate_test_token(owned: OwnedBotForWrite, db: Database) -> ApiToken:
+    return ApiToken(token=issue_test_token(db, owned.bot_id))
+
+
+@router.get("/bots/{bot_id}/test-transactions")
+def get_test_transactions(owned: OwnedBot, db: Database) -> list[BotTransaction]:
+    return list_test_transactions(db, owned.bot_id)
+
+
+@router.patch("/bots/{bot_id}/test-transactions/{transaction_id}")
+def patch_test_transaction(
+    transaction_id: UUID, body: TestTransactionUpdate, owned: OwnedBotForWrite, db: Database, now: Now
+) -> BotTransaction:
+    return settle_test_transaction(db, owned.bot_id, transaction_id, body.status, now)
 
 
 @router.put("/bots/{bot_id}/webhook-url", status_code=204)
@@ -272,6 +303,16 @@ def remove_webhook_url(owned: OwnedBotForWrite, db: Database) -> None:
     db.execute("UPDATE bots SET webhook_url = NULL WHERE id = %s", (owned.bot_id,))
 
 
+@router.put("/bots/{bot_id}/pause", status_code=204)
+def pause_exchanges(owned: OwnedBotForWrite, db: Database) -> None:
+    db.execute("UPDATE bots SET exchanges_paused = true WHERE id = %s", (owned.bot_id,))
+
+
+@router.delete("/bots/{bot_id}/pause", status_code=204)
+def resume_exchanges(owned: OwnedBotForWrite, db: Database) -> None:
+    db.execute("UPDATE bots SET exchanges_paused = false WHERE id = %s", (owned.bot_id,))
+
+
 @router.put("/currencies/{currency_id}/daily-cap", status_code=204)
 def set_daily_cap(owned: OwnedCurrencyForWrite, body: DailyCapUpdate, db: Database) -> None:
     cap = checked_amount(body.daily_cap, "dailyCap", "daily cap")
@@ -281,6 +322,17 @@ def set_daily_cap(owned: OwnedCurrencyForWrite, body: DailyCapUpdate, db: Databa
 @router.delete("/currencies/{currency_id}/daily-cap", status_code=204)
 def remove_daily_cap(owned: OwnedCurrencyForWrite, db: Database) -> None:
     update_currency_columns(db, owned.currency_id, {"daily_cap": None})
+
+
+@router.put("/currencies/{currency_id}/daily-outgoing-cap", status_code=204)
+def set_daily_outgoing_cap(owned: OwnedCurrencyForWrite, body: DailyOutgoingCapUpdate, db: Database) -> None:
+    cap = checked_amount(body.daily_outgoing_cap, "dailyOutgoingCap", "daily outgoing cap")
+    update_currency_columns(db, owned.currency_id, {"daily_outgoing_cap": cap})
+
+
+@router.delete("/currencies/{currency_id}/daily-outgoing-cap", status_code=204)
+def remove_daily_outgoing_cap(owned: OwnedCurrencyForWrite, db: Database) -> None:
+    update_currency_columns(db, owned.currency_id, {"daily_outgoing_cap": None})
 
 
 def update_currency_columns(db: Database, currency_id: UUID, columns: dict[str, object]) -> None:

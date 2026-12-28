@@ -102,9 +102,13 @@ export interface BotWithCurrencies {
 
 export interface BotSettings {
   hasApiToken: boolean;
+  hasTestToken: boolean;
   hasWebhookSecret: boolean;
   webhookUrl: string | null;
+  exchangesPaused: boolean;
 }
+
+export type SettledTestStatus = "Completed" | "Refunded" | "Cancelled";
 
 export type WebhookTestPath = "webhook" | "feed";
 
@@ -127,6 +131,7 @@ export type WebhookTestProgress =
 
 export interface CurrencySettings {
   dailyCap: number | null;
+  dailyOutgoingCap: number | null;
 }
 
 export interface BotName {

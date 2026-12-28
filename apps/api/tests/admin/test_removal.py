@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 
-import app.admin.deactivation
+import app.transactions.ledger
 from app.bots.tokens import issue_api_token
 from app.currencies.queries import record_history
 from app.transactions.ledger import create_transaction
@@ -143,6 +143,8 @@ def test_currency_removal_delivers_cancel_webhooks_and_what_was_queued(market: M
             ("created", str(market.gems)),
             ("cancelled", str(market.oats)),
             ("cancelled", str(market.gems)),
+            ("sent.cancelled", str(market.oats)),
+            ("sent.cancelled", str(market.gems)),
         ]
     )
 
@@ -194,6 +196,7 @@ def test_bot_removal_drops_its_webhooks_and_notifies_other_bots(market: Market) 
         ("created", market.oats, "dropped"),
         ("created", market.gems, "pending"),
         ("cancelled", market.gems, "pending"),
+        ("sent.cancelled", market.gems, "pending"),
     ]
     assert market.deliveries()[0]["last_error"] == "The bot was removed."
 
@@ -203,7 +206,7 @@ def test_removal_is_all_or_nothing(market: Market, monkeypatch: pytest.MonkeyPat
     first = market.convert(market.gems, market.oats)
     second = market.convert(market.gems, market.oats)
     before = market.reserve(market.oats)
-    real_undo = app.admin.deactivation.undo_transaction
+    real_undo = app.transactions.ledger.undo_transaction
     calls = []
 
     def fail_second_undo(*arguments: object) -> dict:
@@ -214,7 +217,7 @@ def test_removal_is_all_or_nothing(market: Market, monkeypatch: pytest.MonkeyPat
 
         return real_undo(*arguments)
 
-    monkeypatch.setattr(app.admin.deactivation, "undo_transaction", fail_second_undo)
+    monkeypatch.setattr(app.transactions.ledger, "undo_transaction", fail_second_undo)
 
     with pytest.raises(RuntimeError, match="undo failed"):
         market.client.delete(

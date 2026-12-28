@@ -110,7 +110,7 @@ function RemovalSummary({ kind, preview }: RemovalSummaryProps) {
         <p>{formatBlockCount(enforcedBlocks)} will stop being enforced.</p>
       )}
       {kind === "bot" && (
-        <p>The bot's API token and webhook stop working at once.</p>
+        <p>The bot's API token, test token and webhook stop working at once.</p>
       )}
       <p>
         Past transactions stay in the history, where the currency shows as

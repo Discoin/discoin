@@ -364,7 +364,9 @@ test.each<[string, TransactionCause, string[]]>([
   [
     "no block",
     { kind: "none" },
-    ["Not caused by a block. The reason isn't recorded."],
+    [
+      "Not caused by a block. The exact reason isn't recorded. A Pending transaction is cancelled when the receiving bot doesn't settle it within 24 hours, or when an admin deactivates or removes a currency or bot.",
+    ],
   ],
 ])("the cause explains %s", async (_, cause, lines) => {
   api.getMe.mockResolvedValue(USER);

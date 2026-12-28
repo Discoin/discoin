@@ -9,7 +9,7 @@ import { useAction } from "../../lib/useAction.js";
 const BOT_FIELDS = ["name", "discordId", "ownerId"] as const;
 const EMPTY_BOT: BotDetails = { name: "", discordId: "", ownerId: "" };
 const OWNER_CHANGE_HINT =
-  "The person who runs the bot. Changing the owner clears the bot's API token, webhook URL and webhook secret. Blocks stay.";
+  "The person who runs the bot. Changing the owner clears the bot's API token, test token, webhook URL and webhook secret. Blocks and a pause stay.";
 const NEW_OWNER_HINT =
   "The person who runs the bot. They get the Bot owner page for its currencies.";
 
