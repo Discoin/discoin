@@ -66,7 +66,7 @@ def test_deactivation_sends_cancelled_webhooks(
     set_active(client, oats, False)
 
     deliveries = connection.execute("SELECT event, currency_id FROM webhook_deliveries").fetchall()
-    assert deliveries == [{"event": "cancelled", "currency_id": gems}]
+    assert deliveries == [{"event": "cancelled", "currency_id": gems}, {"event": "sent.cancelled", "currency_id": oats}]
 
 
 def test_reactivation_does_not_restore_cancelled_transactions(

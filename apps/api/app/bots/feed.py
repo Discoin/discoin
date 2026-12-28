@@ -15,7 +15,8 @@ def lock_feed(db: Connection[DictRow], bot_id: UUID) -> None:
     db.execute("SELECT 1 FROM bot_feeds WHERE bot_id = %s FOR NO KEY UPDATE", (bot_id,))
 
 
-def lock_feeds_receiving(db: Connection[DictRow], to_currency_ids: list[UUID]) -> None:
+def lock_feeds_of_both_sides(db: Connection[DictRow], transactions: list[dict[str, Any]]) -> None:
+    currency_ids = [row[side] for row in transactions for side in ("from_currency_id", "to_currency_id")]
     db.execute(
         """
         SELECT 1 FROM bot_feeds
@@ -23,7 +24,7 @@ def lock_feeds_receiving(db: Connection[DictRow], to_currency_ids: list[UUID]) -
         ORDER BY bot_id
         FOR NO KEY UPDATE
         """,
-        (to_currency_ids,),
+        (currency_ids,),
     )
 
 

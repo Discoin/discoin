@@ -120,7 +120,7 @@ Bots send `Authorization: Bearer <token>`. The token identifies the bot, never a
 
 A transaction is undone when it becomes Refunded, Cancelled or Reversed. `GET /transactions/undone` is a state list like `/transactions/pending`: it returns every undone transaction the calling bot has not marked handled, on whichever side the bot is on. The bot acts on each one, marks it with `PUT /transactions/{id}/handled`, and it stops being listed.
 
-This list, not the event feed and not webhooks, is how a bot recovers a reversal it missed. It is also the only way a sending bot ever learns that its transaction was refunded, cancelled or reversed, because events only go to the receiving bot.
+This list, not the event feed and not webhooks, is how a bot recovers an undone transaction it missed. The sending bot also gets a `transaction.sent.refunded`, `transaction.sent.cancelled` or `transaction.sent.reversed` event, but events are kept for 24 hours and can die, so this list stays the record a bot works from.
 
 | Status | Receiving bot (into its currency) | Sending bot (out of its currency) |
 | --- | --- | --- |
@@ -135,7 +135,7 @@ This list, not the event feed and not webhooks, is how a bot recovers a reversal
 - A bot that runs both currencies of a transaction gets one item, and one mark clears both sides. It does both jobs: take the payout back and give the amount back.
 - `PUT /transactions/{id}/handled` takes no body and answers 204. A repeat answers 204 and keeps the first time. It is a 404 for an unknown transaction, a 403 when the bot runs neither currency, and a 400 when the transaction is not undone on the bot's side: still Pending or Completed, or Refunded for a bot that only receives it. The list and the mark use one rule, so anything listed can be marked.
 - Each side has its own mark. One bot marking a transaction never hides it from the other bot.
-- A delivered webhook and a handled feed event mark nothing. A bot that already acted on a `transaction.cancelled` or `transaction.reversed` event still finds the transaction here, so it keeps its own record of transaction ID and status, moves coins once, then marks.
+- A delivered webhook and a handled feed event mark nothing. A bot that already acted on a `transaction.cancelled`, `transaction.reversed` or `transaction.sent.*` event still finds the transaction here, so it keeps its own record of transaction ID and status, moves coins once, then marks.
 - A bot reads the list when it starts, next to `/transactions/pending`, and then about once a minute.
 - Marks belong to the transaction, not to the token or the owner. A regenerated token, a new owner and a removed bot leave them as they are, so a new owner starts with the old owner's unhandled items.
 
@@ -152,7 +152,22 @@ Admins can remove a currency, or a bot together with all of its currencies. Remo
 
 ## Webhooks
 
-Each bot has one webhook URL and one secret. The worker posts each event to the webhook of the receiving currency's bot, so events for all of a bot's currencies go to the same URL; `fromCurrencyId` and `toCurrencyId` in the transaction tell them apart. The body is `{id, event, test, transaction, triggeredBy?}`, where `event` is `transaction.created`, `transaction.cancelled` or `transaction.reversed`, and `test` is `false` on every real event and `true` only on a test sent from the Bot owner page. A bot must check `test` before paying out. On events caused by a block, `triggeredBy` is `{kind: "admins"}` or `{kind: "owner", botId}`, naming the bot whose owner blocked the user.
+Each bot has one webhook URL and one secret. The worker posts each `transaction.*` event to the webhook of the receiving currency's bot, and each `transaction.sent.*` event to the webhook of the sending currency's bot, so events for all of a bot's currencies go to the same URL; `fromCurrencyId` and `toCurrencyId` in the transaction tell them apart. The body is `{id, event, test, transaction, triggeredBy?}`, where `test` is `false` on every real event and `true` only on a test sent from the Bot owner page. A bot must check `test` before paying out. On events caused by a block, `triggeredBy` is `{kind: "admins"}` or `{kind: "owner", botId}`, naming the bot whose owner blocked the user.
+
+Events for the receiving bot:
+
+- `transaction.created`: a user converted into one of its currencies. Pay them, then settle it with `PATCH /transactions/{id}`.
+- `transaction.cancelled`: a Pending transaction into its currency was cancelled. Don't pay it.
+- `transaction.reversed`: a Completed transaction into its currency was reversed. Take the payout back.
+
+Events for the sending bot, about a transaction out of one of its currencies. `transaction.status` is the new status:
+
+- `transaction.sent.completed`: the receiving bot paid the user and marked it Completed.
+- `transaction.sent.refunded`: the receiving bot marked it Refunded. Give the amount back to the user.
+- `transaction.sent.cancelled`: the Pending transaction was cancelled, by a block or because a currency was deactivated or removed. Give the amount back to the user.
+- `transaction.sent.reversed`: the Completed transaction was reversed by a block. Give the amount back to the user.
+
+A bot that runs both currencies gets both events. Creating a transaction sends no event to the sending bot, since it made the request. A sending currency that was removed, or that has no bot, gets no events. The sending side events of a block carry `triggeredBy` like the receiving side ones.
 
 Each request carries `Discoin-Signature: <hex>`. The hex is the HMAC SHA256 of the raw body with the bot's webhook secret. Check it before trusting the request.
 
@@ -177,7 +192,7 @@ A delivery gets 8 attempts: the first one and up to 7 retries, waiting 1 minute 
 
 ## Event feed
 
-A bot with no public address polls for its events instead. A bot uses a webhook or the event feed, never both. Each event is written to one place, chosen when it happens: the webhook queue if the receiving bot has a webhook URL at that moment, the bot's feed if it has none. That holds for `transaction.created`, `transaction.cancelled`, `transaction.reversed`, a resend and a test.
+A bot with no public address polls for its events instead. A bot uses a webhook or the event feed, never both. Each event is written to one place, chosen when it happens: the webhook queue if the bot it goes to has a webhook URL at that moment, the bot's feed if it has none. That holds for every event in Webhooks above, a resend and a test.
 
 - `POST /events/claim?limit=<n>` takes the bot's due events and answers `{events: [...]}` in `id` order. Each event has the webhook body plus its try number, `{id, attempt, event, test, transaction, triggeredBy?}`, where `id` counts up per bot and `attempt` starts at 1. `limit` is 1 to 100 and defaults to 100. A full batch means more are waiting. It is a POST because claiming changes state.
 - A claim leases each event it returns: the event is hidden from later claims until the bot reports on it. An event the bot never reports on comes back after the 2 minute lease plus the backoff for that try, and the expired lease counts as a failed try.

@@ -26,6 +26,7 @@ from app.transactions.queries import (
     mark_undone_handled,
     returning_with_currencies,
 )
+from app.webhooks.delivery import enqueue_sender_webhook
 from app.webhooks.webhook_tests import LiveTestLookup, MarkedStatus, lock_live_test, mark_test
 
 router = APIRouter(prefix="/transactions", tags=["bots"])
@@ -102,14 +103,16 @@ def patch_transaction(
     transaction = lock_pending(db, require_received_by(db, transaction_id, bot))
 
     if body.status == "Refunded":
-        return BotTransaction.model_validate(undo_transaction(db, transaction, "Refunded", now))
+        settled = undo_transaction(db, transaction, "Refunded", now)
+    else:
+        settled = db.execute(
+            returning_with_currencies("UPDATE transactions SET status = 'Completed', handled_at = %s WHERE id = %s"),
+            (now, transaction_id),
+        ).fetchone()
 
-    completed = db.execute(
-        returning_with_currencies("UPDATE transactions SET status = 'Completed', handled_at = %s WHERE id = %s"),
-        (now, transaction_id),
-    ).fetchone()
+    enqueue_sender_webhook(db, settled, now)
 
-    return BotTransaction.model_validate(completed)
+    return BotTransaction.model_validate(settled)
 
 
 def mark_pending_test(

@@ -143,6 +143,8 @@ def test_currency_removal_delivers_cancel_webhooks_and_what_was_queued(market: M
             ("created", str(market.gems)),
             ("cancelled", str(market.oats)),
             ("cancelled", str(market.gems)),
+            ("sent.cancelled", str(market.oats)),
+            ("sent.cancelled", str(market.gems)),
         ]
     )
 
@@ -194,6 +196,7 @@ def test_bot_removal_drops_its_webhooks_and_notifies_other_bots(market: Market) 
         ("created", market.oats, "dropped"),
         ("created", market.gems, "pending"),
         ("cancelled", market.gems, "pending"),
+        ("sent.cancelled", market.gems, "pending"),
     ]
     assert market.deliveries()[0]["last_error"] == "The bot was removed."
 

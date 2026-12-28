@@ -360,9 +360,11 @@ function UndoneTransactions() {
       </p>
       <p>
         This list, not the event feed and not webhooks, is how your bot recovers
-        a reversal it missed. It is also the only way a sending bot learns that
-        its transaction was refunded, cancelled or reversed, because events only
-        go to the receiving bot.
+        an undone transaction it missed. A sending bot also gets a{" "}
+        <code>transaction.sent.refunded</code>,{" "}
+        <code>transaction.sent.cancelled</code> or{" "}
+        <code>transaction.sent.reversed</code> event, but events are kept for 24
+        hours and can die, so work from this list.
       </p>
 
       <h3>Read, act, mark</h3>
@@ -501,7 +503,8 @@ function Webhooks() {
         Set your bot's webhook URL on the Bot owner page. It also gives you a
         secret that starts with <code>whsec_</code>. Discoin posts an event to
         that URL whenever something happens to a transaction into one of your
-        bot's currencies. Webhooks only go to public https addresses. A bot with
+        bot's currencies, and when a transaction out of one of them is settled
+        or undone. Webhooks only go to public https addresses. A bot with
         a webhook URL gets its events there and can't read the event feed.
       </p>
 
@@ -521,6 +524,32 @@ function Webhooks() {
           reversed.
         </li>
       </ul>
+      <p>
+        When your bot sent the transaction, out of one of its currencies, it
+        gets these instead. <code>transaction.status</code> is the new status.
+      </p>
+      <ul>
+        <li>
+          <code>transaction.sent.completed</code>: the receiving bot paid the
+          user.
+        </li>
+        <li>
+          <code>transaction.sent.refunded</code>: the receiving bot refunded it.
+          Give the amount back to the user.
+        </li>
+        <li>
+          <code>transaction.sent.cancelled</code>: the Pending transaction was
+          cancelled. Give the amount back to the user.
+        </li>
+        <li>
+          <code>transaction.sent.reversed</code>: the Completed transaction was
+          reversed. Give the amount back to the user.
+        </li>
+      </ul>
+      <p>
+        A bot that runs both currencies gets both events. Creating a transaction
+        sends no event to the bot that created it.
+      </p>
 
       <h3>Payload</h3>
       <p>

@@ -20,6 +20,7 @@ MIGRATION_SHA256 = {
     "0006_undone_handled.sql": "fdcdf3a260354fcd01a7aa245de65eb7acc5dfdb8b03a74b84832341f3f42fdd",
     "0007_webhook_tests.sql": "7375dea61532d6ce1fb4ee47d06e713f3f801b0430b4de83be43b8d26433cd97",
     "0008_feed_event_results.sql": "ea53963fb6b48f23e43433721c0053a802bfe234c00a2a9674d2b6b63c0e84ae",
+    "0009_sender_events.sql": "acd7c5480140e294a79baa7db0fb98df9a6ebca4469b94bfa1150a66ff47d7e6",
 }
 
 
