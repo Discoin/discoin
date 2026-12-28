@@ -392,14 +392,27 @@ function UndoneTransactions() {
         A transaction is undone when it becomes Refunded, Cancelled or Reversed.{" "}
         <code>GET /transactions/undone</code> lists every undone transaction
         your bot still has to deal with, on both sides: the ones into your
-        currencies and the ones out of them. Compare <code>fromCurrencyId</code>{" "}
-        and <code>toCurrencyId</code> with your own currencies to see which side
-        your bot is on.
+        currencies and the ones out of them. The <code>action</code> of each one
+        says what your bot has to do:
+      </p>
+      <ul>
+        <li>
+          <code>GiveBack</code>: give the <code>amount</code> back to the user.
+        </li>
+        <li>
+          <code>TakeBack</code>: take the <code>payout</code> back from the
+          user, if your bot paid it.
+        </li>
+      </ul>
+      <p>
+        Don't work out your side from an abbreviation, because a new currency
+        can take the one of a removed currency.
       </p>
       <UndoneJobsTable />
       <p>
-        If your bot runs both currencies of a transaction, it is listed once. Do
-        both jobs, then mark it once.
+        If your bot runs both currencies of a transaction, it is listed twice
+        with the same <code>id</code>, once for each action. Do each one and
+        mark each one.
       </p>
       <p>
         This list, not the event feed and not webhooks, is how your bot recovers
@@ -418,12 +431,14 @@ function UndoneTransactions() {
         </li>
         <li>
           For each transaction, move the coins as the table says and save in
-          your own records that you did. Check those records first, so a
-          transaction you already acted on never moves coins twice.
+          your own records that you did, by <code>id</code> and{" "}
+          <code>action</code>. Check those records first, so an action you
+          already did never moves coins twice.
         </li>
         <li>
-          Send <code>PUT /transactions/{"{id}"}/handled</code>. Marking twice is
-          safe, so repeat it if your bot stopped before the answer came back.
+          Send <code>PUT /transactions/{"{id}"}/handled</code> with the{" "}
+          <code>action</code>. Marking twice is safe, so repeat it if your bot
+          stopped before the answer came back.
         </li>
         <li>
           A full batch means more can be waiting, so call again once you have

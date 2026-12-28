@@ -206,12 +206,15 @@ def test_the_owner_settles_a_test_and_the_bot_reads_and_marks_what_was_undone(
 
     settled = sandbox.settle(transaction, status)
     listed = sandbox.undone_ids(sandbox.test)
+    undone = sandbox.client.get("/transactions/undone", headers=sandbox.test).json()
+    actions = [row["action"] for row in undone]
     marks = [sandbox.mark(sandbox.test, transaction).status_code for _ in range(2)]
 
     assert marked_while_pending.status_code == 400
     assert (settled.status_code, settled.json()["status"], settled.json()["handledAt"]) == (200, status, NOW_TEXT)
     assert sandbox.owner_list() == [settled.json()]
     assert listed == ([transaction] if is_undone else [])
+    assert actions == (["GiveBack"] if is_undone else [])
     assert marks == ([204, 204] if is_undone else [400, 400])
     assert sandbox.undone_ids(sandbox.test) == []
 

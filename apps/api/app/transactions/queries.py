@@ -9,7 +9,7 @@ from psycopg.rows import DictRow
 
 from app.core.errors import ApiError, not_found
 from app.currencies.queries import require_active_currency
-from app.transactions.models import BotTransaction, Transaction
+from app.transactions.models import BotTransaction, Transaction, UndoneAction, UndoneTransaction
 
 DEFAULT_PAGE_SIZE = 50
 LARGEST_PAGE_SIZE = 100
@@ -28,6 +28,8 @@ CURRENCY_JOINS = """
 """
 UNDONE_FOR_RECEIVING_BOT = "o.bot_id = %(bot_id)s AND t.status IN ('Cancelled', 'Reversed')"
 UNDONE_FOR_SENDING_BOT = "f.bot_id = %(bot_id)s AND t.status IN ('Refunded', 'Cancelled', 'Reversed')"
+MARKS_TAKE_BACK = f"({UNDONE_FOR_RECEIVING_BOT} AND %(action)s::text IS DISTINCT FROM 'GiveBack')"
+MARKS_GIVE_BACK = f"({UNDONE_FOR_SENDING_BOT} AND %(action)s::text IS DISTINCT FROM 'TakeBack')"
 
 
 def returning_with_currencies(statement: str) -> str:
@@ -130,47 +132,56 @@ def list_pending_where(db: Connection[DictRow], condition: str, value: UUID) -> 
 
 def list_undone_for_bot(
     db: Connection[DictRow], bot_id: UUID, currency_id: UUID | None, limit: int
-) -> list[BotTransaction]:
+) -> list[UndoneTransaction]:
     rows = db.execute(
         f"""
-        SELECT {TRANSACTION_COLUMNS_WITH_USER} FROM transactions t {CURRENCY_JOINS}
-        WHERE (
-                {UNDONE_FOR_RECEIVING_BOT} AND t.receiver_handled_at IS NULL
-                AND (%(currency_id)s::uuid IS NULL OR t.to_currency_id = %(currency_id)s)
-            ) OR (
-                {UNDONE_FOR_SENDING_BOT} AND t.sender_handled_at IS NULL
-                AND (%(currency_id)s::uuid IS NULL OR t.from_currency_id = %(currency_id)s)
-            )
-        ORDER BY t.handled_at, t.id
+        SELECT {TRANSACTION_COLUMNS_WITH_USER}, 'GiveBack' AS action FROM transactions t {CURRENCY_JOINS}
+        WHERE {UNDONE_FOR_SENDING_BOT} AND t.sender_handled_at IS NULL
+            AND (%(currency_id)s::uuid IS NULL OR t.from_currency_id = %(currency_id)s)
+        UNION ALL
+        SELECT {TRANSACTION_COLUMNS_WITH_USER}, 'TakeBack' AS action FROM transactions t {CURRENCY_JOINS}
+        WHERE {UNDONE_FOR_RECEIVING_BOT} AND t.receiver_handled_at IS NULL
+            AND (%(currency_id)s::uuid IS NULL OR t.to_currency_id = %(currency_id)s)
+        ORDER BY handled_at, id, action
         LIMIT %(limit)s
         """,
         {"bot_id": bot_id, "currency_id": currency_id, "limit": limit},
     ).fetchall()
 
-    return [BotTransaction.model_validate(row) for row in rows]
+    return [UndoneTransaction.model_validate(row) for row in rows]
 
 
-def mark_undone_handled(db: Connection[DictRow], transaction_id: UUID, bot_id: UUID, now: datetime) -> None:
+@dataclass(frozen=True)
+class UndoneMark:
+    transaction_id: UUID
+    bot_id: UUID
+    action: UndoneAction | None
+
+
+def mark_undone_handled(db: Connection[DictRow], mark: UndoneMark, now: datetime) -> None:
     marked = db.execute(
         f"""
         UPDATE transactions t SET
             receiver_handled_at = CASE
-                WHEN {UNDONE_FOR_RECEIVING_BOT} THEN coalesce(t.receiver_handled_at, %(now)s)
+                WHEN {MARKS_TAKE_BACK} THEN coalesce(t.receiver_handled_at, %(now)s)
                 ELSE t.receiver_handled_at
             END,
             sender_handled_at = CASE
-                WHEN {UNDONE_FOR_SENDING_BOT} THEN coalesce(t.sender_handled_at, %(now)s)
+                WHEN {MARKS_GIVE_BACK} THEN coalesce(t.sender_handled_at, %(now)s)
                 ELSE t.sender_handled_at
             END
         FROM currencies f, currencies o
         WHERE t.id = %(transaction_id)s AND f.id = t.from_currency_id AND o.id = t.to_currency_id
-            AND (({UNDONE_FOR_RECEIVING_BOT}) OR ({UNDONE_FOR_SENDING_BOT}))
-        RETURNING t.id
+            AND ({MARKS_TAKE_BACK} OR {MARKS_GIVE_BACK})
+        RETURNING {MARKS_TAKE_BACK} AND {MARKS_GIVE_BACK} AS marks_both_sides
         """,
-        {"transaction_id": transaction_id, "bot_id": bot_id, "now": now},
+        {"transaction_id": mark.transaction_id, "bot_id": mark.bot_id, "action": mark.action, "now": now},
     ).fetchone()
     if marked is None:
         raise not_undone_for_bot()
+
+    if marked["marks_both_sides"]:
+        raise ApiError(400, "Your bot runs both currencies. Send action=GiveBack or action=TakeBack.", "action")
 
 
 def not_undone_for_bot() -> ApiError:

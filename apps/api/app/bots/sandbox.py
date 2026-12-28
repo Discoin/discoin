@@ -9,7 +9,7 @@ from psycopg.rows import DictRow
 from app.core.errors import ApiError, not_found
 from app.transactions.exchange import read_exchange_sides
 from app.transactions.ledger import Order, allowed_payout
-from app.transactions.models import BotTransaction
+from app.transactions.models import BotTransaction, UndoneAction, UndoneTransaction
 from app.transactions.queries import (
     CURRENCY_JOINS,
     DEFAULT_PAGE_SIZE,
@@ -58,10 +58,11 @@ class TestLedger:
     def pending(self, currency_id: UUID | None) -> list[BotTransaction]:
         return []
 
-    def undone(self, currency_id: UUID | None, limit: int) -> list[BotTransaction]:
+    def undone(self, currency_id: UUID | None, limit: int) -> list[UndoneTransaction]:
         rows = self.db.execute(
             f"""
-            SELECT {TRANSACTION_COLUMNS_WITH_USER} FROM test_transactions t {CURRENCY_JOINS}
+            SELECT {TRANSACTION_COLUMNS_WITH_USER}, 'GiveBack' AS action
+            FROM test_transactions t {CURRENCY_JOINS}
             WHERE t.bot_id = %(bot_id)s AND t.status IN ('Refunded', 'Cancelled') AND t.sender_handled_at IS NULL
                 AND (%(currency_id)s::uuid IS NULL OR t.from_currency_id = %(currency_id)s)
             ORDER BY t.handled_at, t.id
@@ -70,10 +71,13 @@ class TestLedger:
             {"bot_id": self.bot_id, "currency_id": currency_id, "limit": limit},
         ).fetchall()
 
-        return [BotTransaction.model_validate(row) for row in rows]
+        return [UndoneTransaction.model_validate(row) for row in rows]
 
-    def mark_handled(self, transaction_id: UUID) -> None:
+    def mark_handled(self, transaction_id: UUID, action: UndoneAction | None) -> None:
         require_test_transaction(self.db, self.bot_id, transaction_id)
+        if action == "TakeBack":
+            raise not_undone_for_bot()
+
         marked = self.db.execute(
             """
             UPDATE test_transactions SET sender_handled_at = coalesce(sender_handled_at, %s)

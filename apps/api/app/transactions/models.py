@@ -7,6 +7,7 @@ from pydantic import Field
 from app.core.models import CamelModel, JsonDecimal
 
 TransactionStatus = Literal["Pending", "Completed", "Cancelled", "Refunded", "Reversed"]
+UndoneAction = Literal["GiveBack", "TakeBack"]
 
 
 class TransactionRecord(CamelModel):
@@ -37,6 +38,10 @@ class Transaction(TransactionRecord):
 
 class BotTransaction(Transaction):
     user_id: str
+
+
+class UndoneTransaction(BotTransaction):
+    action: UndoneAction
 
 
 BlockState = Literal["active", "lifted", "merged"]

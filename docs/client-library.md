@@ -147,6 +147,21 @@ The live feed can be closed for a bot, because its owner has the events sent to 
 | `submittedAt` | timestamp | |
 | `handledAt` | timestamp or null | When it left Pending. Null while Pending, never absent |
 
+### UndoneTransaction
+
+Everything a Transaction has, plus one thing the bot still has to do. Only the undone list has this field.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `action` | string | See the constants below |
+
+| Action | What the bot does |
+| --- | --- |
+| `GiveBack` | It sent this transaction: give `amount` back to the user |
+| `TakeBack` | It received this transaction: take `payout` back from the user, if the bot paid it |
+
+A bot that runs both currencies gets the transaction twice, once for each action. Both entries have the same `id`, so an entry is only identified by `id` and `action` together.
+
 ### EventTransaction
 
 The same as Transaction without `fromCurrency` and `toCurrency`. It is a copy of the transaction from the moment the event was written, so its status can be out of date. It has no abbreviations. The transactions of the pending and undone lists do.
@@ -176,6 +191,7 @@ The same as Transaction without `fromCurrency` and `toCurrency`. It is a copy of
 | `TransactionStatus` | `Pending`, `Completed`, `Refunded`, `Cancelled`, `Reversed` |
 | `EventName` | `transaction.created`, `transaction.cancelled`, `transaction.reversed`, `transaction.sent.completed`, `transaction.sent.refunded`, `transaction.sent.cancelled`, `transaction.sent.reversed` |
 | `TriggerKind` | `admins`, `owner` |
+| `UndoneAction` | `GiveBack`, `TakeBack` |
 
 These are groups of string constants, not enum types, because the fields are plain strings. Name each constant after its value, without the `transaction.` prefix: `TransactionStatus.Pending`, `EventName.Created`, `EventName.SentCompleted`, `TriggerKind.Owner`, in the spelling of the language.
 
@@ -209,9 +225,9 @@ One type, `DiscoinClient`. It is created with these options, passed the way the 
 - A path value that is empty, `.` or `..` raises the language's usual error for a bad argument, without a request. URL rules would turn it into another route.
 - Leave an optional query parameter out when it isn't given.
 - Write money in a query in plain decimal notation, without an exponent: `12.5`. For a JSON body, see "Sending money" in section 3.
-- Don't follow redirects.
+- Don't follow redirects. If the WebSocket package can't turn that off, leave it for the live feed only.
 - Turn off retries the HTTP client does by itself. If that isn't possible, make sure it never repeats a POST.
-- **Don't check arguments the API checks.** Pass the user ID, the amount, the limits, the abbreviations and the IDs on as they are, and raise the error the API answers. The rules then live in one place and are the same for every language.
+- **Don't check arguments the API checks.** Pass the user ID, the amount, the limits, the abbreviations and the IDs on as they are, and raise the error the API answers. The rules then live in one place and are the same for every language. The one exception is an amount with an exponent above 100 or below -100, where the money type can hold one: raise the usual argument error before any request. Written out, `1e-999999999` is a gigabyte of zeros.
 
 ## 5. Methods
 
@@ -226,8 +242,8 @@ One type, `DiscoinClient`. It is created with these options, passed the way the 
 | `listPendingTransactions(currency?)` | `GET /transactions/pending?currencyId=` | token | list of Transaction |
 | `completeTransaction(id)` | `PATCH /transactions/{id}` with `{"status": "Completed"}` | token | Transaction |
 | `refundTransaction(id)` | `PATCH /transactions/{id}` with `{"status": "Refunded"}` | token | Transaction |
-| `listUndoneTransactions(currency?, limit?)` | `GET /transactions/undone?currencyId=&limit=` | token | list of Transaction |
-| `markTransactionHandled(id)` | `PUT /transactions/{id}/handled`, no body | token | nothing |
+| `listUndoneTransactions(currency?, limit?)` | `GET /transactions/undone?currencyId=&limit=` | token | list of UndoneTransaction |
+| `markTransactionHandled(id, action)` | `PUT /transactions/{id}/handled?action=`, no body | token | nothing |
 | `run()` | section 9 | token | nothing, runs until stopped |
 
 `newTransaction` has the fields `userId`, `fromCurrency`, `toCurrency` and `amount`, all required. Pass them by name: as an object, keyword arguments or a struct. Group optional arguments the way the language usually does.
@@ -253,8 +269,8 @@ What the documentation comment of each method must tell its users:
 - **createTransaction**: `fromCurrency` must be one of the bot's own currencies. `amount` is above 0, at most 1,000,000,000, with at most 2 decimals. Take the coins from the user first. See section 7 for what to do when it fails. Don't cancel it: a call that is cancelled after it was sent may still have created the transaction, so treat it like an `OutcomeUnknownError`.
 - **listPendingTransactions**: transactions into the bot's currencies that wait for it, oldest first. All of them, without pages. `currency` keeps only those into that currency of the bot.
 - **completeTransaction, refundTransaction**: only for a Pending transaction into one of the bot's currencies. A 400 means it is no longer Pending.
-- **listUndoneTransactions**: oldest undone first, on both sides. Give coins back and take them back from this list, not from events. `limit` is 1 to 100, and the API uses 50 without one. A transaction stays on the list until it is marked, so there are no pages. `currency` keeps only those where that currency is the bot's side. Transactions of an inactive or removed currency only show without it.
-- **markTransactionHandled**: safe to repeat.
+- **listUndoneTransactions**: oldest undone first, on both sides. Give coins back and take them back from this list, not from events, and only as `action` says. `limit` is 1 to 100, and the API uses 50 without one. An entry stays on the list until it is marked, so there are no pages. `currency` keeps only the entries where that currency is the bot's side. Transactions of an inactive or removed currency only show without it.
+- **markTransactionHandled**: marks one entry of the undone list. `action` is the one of the entry and is required. Safe to repeat. A 400 means the bot doesn't have that action.
 
 ## 6. Errors
 
@@ -340,7 +356,7 @@ A bot makes its own class from `DiscoinClient` and overrides what happens to a t
 | Method to override | Called with | When | Returns |
 | --- | --- | --- | --- |
 | `onTransactionReceived(transaction)`, required | Transaction | A user converted into one of the bot's currencies. Give them `payout` | `TransactionStatus.Completed` when the user was paid, or `TransactionStatus.Refunded` when the bot turns it down |
-| `onTransactionUndone(transaction)`, required | Transaction | A transaction on either side was Refunded, Cancelled or Reversed. Give back and take back coins | nothing |
+| `onTransactionUndone(transaction)`, required | UndoneTransaction | A transaction on either side was Refunded, Cancelled or Reversed. Give coins back or take them back, as `action` says. Called once for each action | nothing |
 | `onTransactionPaid(transaction)`, optional | EventTransaction | The other bot paid the user of a transaction this bot sent. Moves no coins, good for a message to the user. Does nothing if not overridden | nothing |
 
 - **Raising** means "not done". The transaction comes again after about a minute, also for `onTransactionPaid`. Raising is anything that ends the method other than returning: also a panic in Go or Rust, an `Error` in PHP, and a cancel or timeout error from inside the method while `run` itself was not stopped. It is logged with the transaction ID and never ends `run`. A request to end the whole program, like `sys.exit` or Ctrl+C in Python, is not one of them: let it through.
@@ -362,7 +378,7 @@ The documentation comment of `onTransactionUndone` tells users: raise only when 
 - It is a WebSocket to `<baseUrl>/events/live`, with `ws` for `http` and `wss` for `https`, and with the `Authorization` and `User-Agent` headers. `timeoutSeconds` limits how long connecting may take.
 - Every message of the API is text with a JSON object, `{"events": [...]}`: a list of 0 to 100 TransactionEvent. The library sends no messages.
 - The first message comes right after connecting. It says that the API accepted the bot, and it holds the events that were waiting. An open connection alone says nothing yet, because the API refuses a bot by closing the connection after opening it.
-- An empty list means the connection is alive. The API sends one after at most 15 seconds without an event. When 60 seconds of waiting bring no message, the connection is lost, even if nothing says so.
+- An empty list means the connection is alive. The API sends one after at most 15 seconds without an event. When 60 seconds of waiting bring no message, the connection is lost, even if nothing says so. Only a message counts, not a WebSocket ping: the API also pings every 20 seconds, and a timeout that starts again at every ping never ends.
 - Every event is reported with `POST /events/{id}/result` and `{"handled": true}` or `{"handled": false}`, sent like a method of section 5 that returns nothing. `true` finishes the event. `false` brings it back after 1 minute, then 2, 4, 8, 16, 32 and 64. After 8 tries the API stops sending it.
 
 | Close code | Meaning | What `run` does |
@@ -415,7 +431,7 @@ settleUndone():
         for each transaction of listUndoneTransactions(limit 100), in the order received, one at a time:
             onTransactionUndone(transaction)
                 it raises: log an error with the transaction ID, go to the next one
-            markTransactionHandled(transaction.id)
+            markTransactionHandled(transaction.id, transaction.action)
                 on DiscoinError: log a warning with the transaction ID, go to the next one
     as long as 100 came and all 100 were marked
 
@@ -453,24 +469,21 @@ The README MUST contain this example, written in the language, with short commen
 
 Three rules keep coins right, and the README states them:
 
-1. Save the transaction ID in the same database transaction that moves the coins, and check it first. Discoin can hand a bot the same transaction twice. So never pay an ID that was paid or undone before, and never undo one twice.
+1. Save the transaction ID in the same database transaction that moves the coins, and check it first. Discoin can hand a bot the same transaction twice. So never pay an ID that was paid or undone before, and never do the same action twice for one ID.
 2. Move coins only in `onTransactionReceived` and `onTransactionUndone`, and when a user starts a conversion. Never in `onTransactionPaid`.
 3. Let only one thing handle the transactions of a bot. That is one `run`, or something else and no `run`.
 
 ```
-MY_CURRENCIES = the abbreviations of the bot's own currencies, like "OAT"
-
 class MyBot extends DiscoinClient:
     onTransactionReceived(t):
         store.payOnce(t.id, t.userId, t.toCurrency.abbreviation, t.payout)      # does nothing if t.id was paid or undone before
         return TransactionStatus.Completed
 
     onTransactionUndone(t):
-        if neither abbreviation of t is in MY_CURRENCIES: raise      # or its coins would be lost. MY_CURRENCIES is out of date
-        in one database transaction, only if t.id was not undone before:
-            if t.fromCurrency.abbreviation is in MY_CURRENCIES: give t.amount back to t.userId
-            if t.toCurrency.abbreviation is in MY_CURRENCIES and store.wasPaid(t.id): take t.payout back from t.userId
-            save that t.id was undone
+        in one database transaction, only if t.action was not done for t.id before:
+            if t.action is GiveBack: give t.amount back to t.userId
+            if t.action is TakeBack and store.wasPaid(t.id): take t.payout back from t.userId
+            save that t.action was done for t.id
 
     onTransactionPaid(t):
         tell the user that t.id was paid             # moves no coins
@@ -479,6 +492,7 @@ bot = new MyBot(token)
 bot.run()                                            # in the background, next to the Discord bot
 
 convert(userId, amount, from, to):                   # from and to are abbreviations, like "OAT"
+    if amount isn't above 0: tell the user and return        # taking a negative amount would give coins away
     store.take(userId, from, amount)
     try t = bot.createTransaction(userId, from, to, amount)
     on OutcomeUnknownError, or when the call was cancelled:
@@ -492,7 +506,8 @@ convert(userId, amount, from, to):                   # from and to are abbreviat
     tell the user t.payout and t.id
 ```
 
-- An owner who changes an abbreviation on the Bot owner page changes it in `MY_CURRENCIES` too. The abbreviation of a removed currency stays in it, because its transactions can still be undone.
+- Never work out the side of the bot from an abbreviation. When a currency is removed, another bot can take its abbreviation, and the bot would then give a user coins it never took. `action` is always right.
+- Send texts from Discoin to Discord with mentions turned off. The name of a currency and the message of an `ApiError` can contain `@everyone` or whatever the user typed.
 - Keep the `DiscoinClient` class apart from the Discord bot's own class. Discord libraries have methods with the same names, like `run` and `close` in discord.py.
 - `run` runs until it is stopped, so start it in a task, thread or process of its own, and log the error when it ends.
 - To turn a transaction down, save its ID as turned down, return `TransactionStatus.Refunded`, and do the same whenever that ID comes again. Never turn down an ID that was paid, and never pay one that was turned down: Discoin doesn't tell the receiving bot about a refund it made itself.
@@ -565,6 +580,8 @@ Base data for the tests:
 {"events": [{"id": 41, "attempt": 1, "event": "transaction.created", "test": false, "transaction": {"id": "019a7c3e-5b21-7a4f-9c3d-2e81f0a9b6d4", "userId": "412358906715234305", "fromCurrencyId": "0198a1c2-7f3e-7b10-9a4d-3c5e8f1b2a60", "toCurrencyId": "0198a1c2-7f3e-7c22-8b5e-4d6f9a2c3b71", "amount": 250.0, "payout": 23.5, "status": "Pending", "submittedAt": "2026-11-20T14:02:11.507000Z", "handledAt": null}}]}
 ```
 
+In the undone list, the base transaction also has `"action": "GiveBack"`.
+
 **Requests**
 
 1. Each method of section 5 sends the right verb, path, query and body, and returns the decoded value. One table driven test. In this and every other test, the server answers the lookups of section 5 with the base currency, and with a second one called `TKT` that has the `toCurrencyId` of the base transaction.
@@ -595,7 +612,7 @@ Base data for the tests:
 17. A pending transaction goes to `onTransactionReceived`. The answer `Completed` completes it and `Refunded` refunds it. A method that raises, and one that returns nothing, send neither, and the next transaction is still handed over.
 18. When the API closes the first connection with 4409, `run` logs the warning of section 9 once and returns. With 4401 it raises an `ApiError` with status 401 and the close reason. In both cases transactions wait on both lists, and `run` has not read a list or called a method of the bot.
 19. A message with a `transaction.created` event reports it as `true` and reads both lists again. A message without events doesn't. After a method that raised, the lists are read again at the first message after 60 seconds, and with a test token after every 60 seconds.
-20. A transaction whose `onTransactionUndone` returned is marked handled. One where it raised and one that can't be decoded are not marked, and the next one is still handed over.
+20. The same transaction comes twice on the undone list, as `GiveBack` and as `TakeBack`. `onTransactionUndone` gets both, and each one is marked with its own `action`. A transaction whose `onTransactionUndone` returned is marked handled. One where it raised and one that can't be decoded are not marked, and the next one is still handed over.
 21. A test event is completed, and `onTransactionReceived` isn't called. A `transaction.sent.completed` event calls `onTransactionPaid`, and is reported as `false` when that raises.
 22. `run` ends when it is stopped while it waits for a message, and when it is stopped while it waits to connect again. When stopped while `onTransactionReceived` runs, the transaction is still completed and no other method of the bot is called.
 
@@ -606,7 +623,7 @@ Base data for the tests:
 
 **Money**
 
-25. A `reserve` of `99999999999999.98` decodes to exactly that. The sum of the amounts `0.1` and `0.2` is sent by `createTransaction` and `getQuote` as exactly `0.3`. Where the language doesn't check types by itself, a float as the amount raises the usual argument error and sends nothing.
+25. A `reserve` of `99999999999999.98` decodes to exactly that. The sum of the amounts `0.1` and `0.2` is sent by `createTransaction` and `getQuote` as exactly `0.3`. Where the language doesn't check types by itself, a float as the amount raises the usual argument error and sends nothing. So does the amount `1e-101`, where the money type can hold it.
 
 **Abbreviations**
 

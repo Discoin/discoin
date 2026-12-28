@@ -339,7 +339,7 @@ const TRANSACTIONS: EndpointGroup = {
       request: `curl ${API_URL}/transactions/undone \\
   -H "Authorization: Bearer $DISCOIN_TOKEN"`,
       responseStatus: "200 OK",
-      response: json([REVERSED_TRANSACTION]),
+      response: json([{ ...REVERSED_TRANSACTION, action: "TakeBack" }]),
       errors: [
         {
           status: 400,
@@ -358,7 +358,7 @@ const TRANSACTIONS: EndpointGroup = {
       method: "PUT",
       path: "/transactions/{id}/handled",
       purpose:
-        "Marks an undone transaction as handled by your bot, so GET /transactions/undone stops returning it. It takes no body. Marking a transaction your bot already marked changes nothing.",
+        "Marks one entry of GET /transactions/undone as handled by your bot, so the list stops returning it. It takes no body. Marking a transaction your bot already marked changes nothing.",
       needsToken: true,
       fields: [
         {
@@ -368,15 +368,23 @@ const TRANSACTIONS: EndpointGroup = {
           required: true,
           description: "The transaction's ID.",
         },
+        {
+          name: "action",
+          location: "Query",
+          type: "string",
+          required: false,
+          description:
+            "The action of the entry, GiveBack or TakeBack. Needed when your bot runs both currencies of the transaction.",
+        },
       ],
-      request: `curl -X PUT ${API_URL}/transactions/${TRANSACTION_ID}/handled \\
+      request: `curl -X PUT "${API_URL}/transactions/${TRANSACTION_ID}/handled?action=TakeBack" \\
   -H "Authorization: Bearer $DISCOIN_TOKEN"`,
       responseStatus: "204 No Content",
       response: "",
       errors: [
         {
           status: 400,
-          when: "id is not a UUID, or the transaction was not undone on your bot's side: it is still Pending or Completed, or it is Refunded and your bot only receives it.",
+          when: "id is not a UUID, action is not GiveBack or TakeBack, your bot runs both currencies and action is missing, or the transaction was not undone on your bot's side: it is still Pending or Completed, or it is Refunded and your bot only receives it.",
         },
         MISSING_TOKEN,
         {

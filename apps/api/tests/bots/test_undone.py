@@ -9,7 +9,7 @@ from httpx import Response
 from psycopg.rows import dict_row
 
 from app.core.database import current_time
-from app.transactions.queries import mark_undone_handled
+from app.transactions.queries import UndoneMark, mark_undone_handled
 from app.webhooks.delivery import deliver_due_webhooks
 from tests.admin.test_lock_order import wait_until_blocked_on_a_lock
 from tests.bots.test_bot import bot_headers
@@ -51,8 +51,11 @@ class Exchange:
     def undone_ids(self, headers: Headers, **params: object) -> list[str]:
         return [transaction["id"] for transaction in self.read(headers, **params).json()]
 
-    def mark(self, headers: Headers, transaction_id: str) -> Response:
-        return self.client.put(f"/transactions/{transaction_id}/handled", headers=headers)
+    def actions(self, headers: Headers, **params: object) -> list[str]:
+        return [undone["action"] for undone in self.read(headers, **params).json()]
+
+    def mark(self, headers: Headers, transaction_id: str, **params: str) -> Response:
+        return self.client.put(f"/transactions/{transaction_id}/handled", headers=headers, params=params)
 
     def handled_times(self, transaction_id: str) -> dict[str, datetime | None]:
         return self.connection.execute(
@@ -112,8 +115,41 @@ def test_an_item_is_a_bot_transaction_with_amounts_as_numbers(exchange: Exchange
             "handledAt": "2026-11-13T12:00:00Z",
             "fromCurrency": {"abbreviation": "RCH", "name": "RCH coin", "removed": False},
             "toCurrency": {"abbreviation": "POR", "name": "POR coin", "removed": False},
+            "action": "TakeBack",
         }
     ]
+
+
+@pytest.mark.parametrize(
+    ("status", "actions"),
+    [("Refunded", ["GiveBack"]), ("Cancelled", ["GiveBack", "TakeBack"]), ("Reversed", ["GiveBack", "TakeBack"])],
+)
+def test_a_bot_on_both_sides_gets_an_entry_for_each_job(exchange: Exchange, status: str, actions: list[str]) -> None:
+    exchange.give_the_sending_bot(exchange.poor)
+    transaction = exchange.add(status)
+
+    assert exchange.actions(exchange.sender) == actions
+    assert exchange.undone_ids(exchange.sender) == [transaction] * len(actions)
+    assert exchange.actions(exchange.sender, currencyId=str(exchange.rich)) == ["GiveBack"]
+
+
+def test_a_reused_abbreviation_does_not_give_a_bot_the_job_of_another(
+    exchange: Exchange, connection: psycopg.Connection
+) -> None:
+    exchange.give_the_sending_bot(exchange.poor)
+    remove_currency(connection, exchange.rich)
+    reused = create_currency(connection, "RCH", 1_000_000)
+    create_transaction(connection, reused, exchange.poor, NOW, "Reversed")
+
+    assert exchange.actions(exchange.sender) == ["TakeBack"]
+    assert exchange.actions(bot_headers(connection, reused)) == ["GiveBack"]
+
+
+def test_a_side_without_a_bot_is_nobodys_job(exchange: Exchange, connection: psycopg.Connection) -> None:
+    gems = create_botless_currency(connection, "GEM", 1_000_000)
+    create_transaction(connection, gems, exchange.poor, NOW, "Cancelled")
+
+    assert exchange.actions(exchange.receiver) == ["TakeBack"]
 
 
 def test_each_bot_marks_its_own_side_only(exchange: Exchange) -> None:
@@ -132,17 +168,39 @@ def test_each_bot_marks_its_own_side_only(exchange: Exchange) -> None:
     assert exchange.handled_times(transaction) == {"receiver_handled_at": NOW, "sender_handled_at": NOW}
 
 
-def test_a_bot_on_both_sides_gets_one_item_and_one_mark_clears_both(exchange: Exchange) -> None:
+def test_a_bot_on_both_sides_marks_each_entry_on_its_own(exchange: Exchange) -> None:
     exchange.give_the_sending_bot(exchange.poor)
     transaction = exchange.add("Reversed")
 
-    listed = exchange.undone_ids(exchange.sender)
-    marked = exchange.mark(exchange.sender, transaction)
+    first = exchange.mark(exchange.sender, transaction, action="GiveBack")
 
-    assert listed == [transaction]
-    assert marked.status_code == 204
+    assert first.status_code == 204
+    assert exchange.actions(exchange.sender) == ["TakeBack"]
+    assert exchange.handled_times(transaction) == {"receiver_handled_at": None, "sender_handled_at": NOW}
+
+    second = exchange.mark(exchange.sender, transaction, action="TakeBack")
+
+    assert second.status_code == 204
+    assert exchange.actions(exchange.sender) == []
     assert exchange.handled_times(transaction) == {"receiver_handled_at": NOW, "sender_handled_at": NOW}
-    assert exchange.undone_ids(exchange.sender) == []
+
+
+def test_a_bot_on_both_sides_has_to_say_which_entry_it_marks(exchange: Exchange) -> None:
+    exchange.give_the_sending_bot(exchange.poor)
+    transaction = exchange.add("Reversed")
+
+    refused = exchange.mark(exchange.sender, transaction)
+
+    assert (refused.status_code, refused.json()["field"]) == (400, "action")
+    assert exchange.handled_times(transaction) == {"receiver_handled_at": None, "sender_handled_at": None}
+
+
+@pytest.mark.parametrize("action", ["GiveBack", "Both"])
+def test_a_bot_cant_mark_a_job_it_doesnt_have(exchange: Exchange, action: str) -> None:
+    transaction = exchange.add("Reversed")
+
+    assert exchange.mark(exchange.receiver, transaction, action=action).status_code == 400
+    assert exchange.actions(exchange.receiver) == ["TakeBack"]
 
 
 def test_a_bot_on_both_sides_marks_a_refund_on_its_sending_side_only(exchange: Exchange) -> None:
@@ -196,11 +254,11 @@ def test_marking_again_keeps_the_first_time(exchange: Exchange, client: TestClie
 
 
 def test_a_mark_racing_another_waits_and_keeps_the_first_time(exchange: Exchange, database_url: str) -> None:
-    transaction = UUID(exchange.add("Reversed"))
-    receiving_bot = bot_of(exchange.connection, exchange.poor)
+    transaction = exchange.add("Reversed")
+    mark = UndoneMark(UUID(transaction), bot_of(exchange.connection, exchange.poor), "TakeBack")
 
     def mark_later(db: psycopg.Connection) -> None:
-        mark_undone_handled(db, transaction, receiving_bot, LATER)
+        mark_undone_handled(db, mark, LATER)
         db.commit()
 
     with (
@@ -208,13 +266,13 @@ def test_a_mark_racing_another_waits_and_keeps_the_first_time(exchange: Exchange
         psycopg.connect(database_url, row_factory=dict_row) as second_db,
         psycopg.connect(database_url, row_factory=dict_row) as first_db,
     ):
-        mark_undone_handled(first_db, transaction, receiving_bot, NOW)
+        mark_undone_handled(first_db, mark, NOW)
         waiting = pool.submit(mark_later, second_db)
         wait_until_blocked_on_a_lock(exchange.connection, second_db.info.backend_pid)
         first_db.commit()
         waiting.result()
 
-    assert exchange.handled_times(str(transaction))["receiver_handled_at"] == NOW
+    assert exchange.handled_times(transaction)["receiver_handled_at"] == NOW
 
 
 def test_the_list_is_oldest_undone_first_then_by_id(exchange: Exchange) -> None:
