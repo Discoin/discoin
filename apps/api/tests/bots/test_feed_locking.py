@@ -40,7 +40,7 @@ from tests.factories import (
 from tests.webhooks.receiver import BOX, HOOK_URL, TEST_SECRET, Receiver, connect_webhook
 
 AMOUNT = Decimal(1000)
-OWNER = User(id=OWNER_ID, username=None, avatar_hash=None, is_admin=False)
+OWNER = User(id=OWNER_ID, username=None, avatar_hash=None, is_admin=False, viewed_by=None)
 CREATED = "transaction.created"
 CANCELLED = "transaction.cancelled"
 

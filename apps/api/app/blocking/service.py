@@ -59,6 +59,9 @@ class BlockedUser(CamelModel):
     reason: str
     blocked_at: datetime
     level: BlockLevel
+    bot_id: UUID | None
+    blocked_from: str | None
+    blocked_by: str | None
 
 
 class BlockResult(CamelModel):
@@ -107,6 +110,13 @@ class BlockScope:
     @property
     def level(self) -> BlockLevel:
         return "global" if self.is_global else "bot"
+
+    @property
+    def listed_blocks(self) -> str:
+        if self.is_global:
+            return "b.removed_at IS NULL AND c.removed_at IS NULL"
+
+        return "bl.currency_id IS NULL AND (bl.bot_id IS NULL OR bl.bot_id = %(bot_id)s)"
 
     @property
     def trigger(self) -> Trigger:
@@ -209,13 +219,18 @@ def merge_block(db: Connection[DictRow], closed_id: int, kept_id: int, assignmen
 
 def list_blocks(db: Connection[DictRow], scope: BlockScope) -> list[BlockedUser]:
     rows = db.execute(
-        """
-        SELECT user_id, reason, blocked_at, CASE WHEN bot_id IS NULL THEN 'global' ELSE 'bot' END AS level
-        FROM blocks
-        WHERE unblocked_at IS NULL AND currency_id IS NULL AND (bot_id IS NULL OR bot_id = %s)
-        ORDER BY blocked_at DESC, id DESC
+        f"""
+        SELECT bl.user_id, bl.reason, bl.blocked_at, bl.bot_id, coalesce(b.name, c.name) AS blocked_from,
+            CASE WHEN %(names_blockers)s THEN coalesce(u.username, bl.blocked_by) END AS blocked_by,
+            CASE WHEN bl.bot_id IS NULL AND bl.currency_id IS NULL THEN 'global' ELSE 'bot' END AS level
+        FROM blocks bl
+        LEFT JOIN bots b ON b.id = bl.bot_id
+        LEFT JOIN currencies c ON c.id = bl.currency_id
+        LEFT JOIN users u ON u.id = bl.blocked_by
+        WHERE bl.unblocked_at IS NULL AND {scope.listed_blocks}
+        ORDER BY bl.blocked_at DESC, bl.id DESC
         """,
-        (scope.bot_id,),
+        {"bot_id": scope.bot_id, "names_blockers": scope.is_global},
     ).fetchall()
 
     return [BlockedUser.model_validate(row) for row in rows]
@@ -239,14 +254,22 @@ def block_user(
     block = db.execute(
         """
         INSERT INTO blocks (user_id, bot_id, reason, blocked_by, blocked_at) VALUES (%s, %s, %s, %s, %s)
-        RETURNING id, user_id, reason, blocked_at
+        RETURNING id, user_id, reason, blocked_at, bot_id,
+            (SELECT name FROM bots WHERE bots.id = blocks.bot_id) AS blocked_from,
+            (SELECT coalesce(users.username, users.id) FROM users WHERE users.id = blocks.blocked_by) AS blocked_by
         """,
         (target.user_id, scope.bot_id, target.reason, blocker_id, now),
     ).fetchone()
 
     undone = undo_all(db, scope, block["id"], to_undo, now)
     blocked = BlockedUser(
-        user_id=block["user_id"], reason=block["reason"], blocked_at=block["blocked_at"], level=scope.level
+        user_id=block["user_id"],
+        reason=block["reason"],
+        blocked_at=block["blocked_at"],
+        level=scope.level,
+        bot_id=block["bot_id"],
+        blocked_from=block["blocked_from"],
+        blocked_by=block["blocked_by"],
     )
 
     return BlockResult(

@@ -353,6 +353,8 @@ export interface MockBot {
   hasWebhookSecret: boolean;
   webhookUrl: string | null;
   exchangesPaused: boolean;
+  wholePayouts: boolean;
+  exchangeCommand: string | null;
 }
 
 const ROCK_OWNER_ID = "305918264730192845";
@@ -368,6 +370,8 @@ const OAT_BOT: MockBot = {
   hasWebhookSecret: true,
   webhookUrl: "https://oats-bot.example.com/discoin",
   exchangesPaused: false,
+  wholePayouts: false,
+  exchangeCommand: "!exchange <amount> <currency>",
 };
 
 const TICKET_BOT: MockBot = {
@@ -380,6 +384,8 @@ const TICKET_BOT: MockBot = {
   hasWebhookSecret: false,
   webhookUrl: null,
   exchangesPaused: false,
+  wholePayouts: true,
+  exchangeCommand: null,
 };
 
 const ROCK_BOT: MockBot = {
@@ -392,6 +398,8 @@ const ROCK_BOT: MockBot = {
   hasWebhookSecret: false,
   webhookUrl: null,
   exchangesPaused: false,
+  wholePayouts: false,
+  exchangeCommand: null,
 };
 
 const SPARE_BOT: MockBot = {
@@ -404,6 +412,8 @@ const SPARE_BOT: MockBot = {
   hasWebhookSecret: false,
   webhookUrl: null,
   exchangesPaused: false,
+  wholePayouts: false,
+  exchangeCommand: null,
 };
 
 export const sampleBots: MockBot[] = [OAT_BOT, ROCK_BOT, SPARE_BOT, TICKET_BOT];
@@ -459,6 +469,9 @@ export const sampleBotBlocks: Record<string, BlockedUser[]> = {
       reason: "Farmed oats with an alt account.",
       blockedAt: "2026-11-02T14:22:10Z",
       level: "bot",
+      botId: OAT_BOT.id,
+      blockedFrom: OAT_BOT.name,
+      blockedBy: "coinkeeper",
     },
   ],
   [TICKET_BOT.id]: [],
@@ -473,6 +486,9 @@ export const sampleCurrencyBlocks: Record<string, BlockedUser[]> = {
       reason: "Sent gems from stolen accounts.",
       blockedAt: "2026-10-30T09:12:44Z",
       level: "bot",
+      botId: null,
+      blockedFrom: GEMS.name,
+      blockedBy: ROCK_OWNER_ID,
     },
   ],
 };
@@ -483,12 +499,18 @@ export const sampleGlobalBlocks: BlockedUser[] = [
     reason: "Sold stolen accounts for Discoin.",
     blockedAt: "2026-10-21T08:41:55Z",
     level: "global",
+    botId: null,
+    blockedFrom: null,
+    blockedBy: "coinkeeper",
   },
   {
     userId: "587261093847562019",
     reason: "Exploited a payout bug in several bots.",
     blockedAt: "2026-11-09T19:03:32Z",
     level: "global",
+    botId: null,
+    blockedFrom: null,
+    blockedBy: "coinkeeper",
   },
 ];
 

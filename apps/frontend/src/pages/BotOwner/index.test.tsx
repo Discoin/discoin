@@ -1,11 +1,13 @@
 import {
   cleanup,
+  configure,
   fireEvent,
   render,
   screen,
   waitFor,
   within,
 } from "@testing-library/preact";
+import { LocationProvider } from "preact-iso";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 
 import type { BlockListApi } from "../../api/client.js";
@@ -37,6 +39,10 @@ const api = vi.hoisted(() => ({
   startWebhookTest: vi.fn(),
   pauseExchanges: vi.fn(),
   resumeExchanges: vi.fn(),
+  setExchangeCommand: vi.fn(),
+  removeExchangeCommand: vi.fn(),
+  requireWholePayouts: vi.fn(),
+  allowDecimalPayouts: vi.fn(),
   listBlocks: vi.fn(),
 }));
 
@@ -51,6 +57,7 @@ const USER: CurrentUser = {
   avatarUrl: "https://cdn.discordapp.com/embed/avatars/1.png",
   defaultAvatarUrl: "https://cdn.discordapp.com/embed/avatars/1.png",
   isAdmin: false,
+  viewedByAdmin: false,
   ownedBots: [],
 };
 
@@ -126,6 +133,8 @@ function never<T>(): Promise<T> {
 }
 
 beforeAll(() => {
+  // These tests cover state shared by all sections, and only one section is visible at a time.
+  configure({ defaultHidden: true });
   HTMLDialogElement.prototype.showModal = function showModal() {
     this.open = true;
   };
@@ -145,6 +154,8 @@ beforeEach(() => {
       hasWebhookSecret: true,
       webhookUrl: `https://${botId}.example.com/hook`,
       exchangesPaused: false,
+      wholePayouts: false,
+      exchangeCommand: null,
     }),
   );
   api.getCurrencySettings.mockImplementation((currencyId: string) =>
@@ -181,12 +192,23 @@ async function waitForSections() {
   await waitFor(() => expect(screen.queryByText(/^Loading/)).toBeNull());
 }
 
-async function renderPage() {
+function renderOwnerPage() {
+  history.replaceState(null, "", "/owner");
   render(
-    <SessionProvider>
-      <BotOwner />
-    </SessionProvider>,
+    <LocationProvider>
+      <SessionProvider>
+        <BotOwner />
+      </SessionProvider>
+    </LocationProvider>,
   );
+}
+
+function openSection(name: string) {
+  fireEvent.click(screen.getByRole("link", { name }));
+}
+
+async function renderPage() {
+  renderOwnerPage();
   await screen.findByRole("heading", { level: 2, name: /^Bot/ });
   await waitForSections();
 }
@@ -374,6 +396,7 @@ test.each([
 
 test("an unsaved currency form asks before a currency switch", async () => {
   await renderPage();
+  openSection("Currency config");
   typeInto(screen.getByLabelText("Currency name"), "Rolled oats");
   picker("Currency").focus();
 
@@ -446,6 +469,7 @@ async function renameFindingItDeactivated(currency: Currency) {
 
 test("a currency deactivated while selected stays selected with a message", async () => {
   await renderPage();
+  openSection("Currency config");
   typeInto(webhookField(), NEW_HOOK);
 
   await renameFindingItDeactivated(OATS);
@@ -463,6 +487,7 @@ test("a currency deactivated while selected stays selected with a message", asyn
 
 test("a daily cap refused because the currency became inactive shows the inactive message", async () => {
   await renderPage();
+  openSection("Currency config");
   api.setDailyCap.mockRejectedValueOnce(inactiveRefusal(OATS));
 
   typeInto(screen.getByLabelText("Incoming daily cap per user"), "250");
@@ -651,6 +676,7 @@ test.each([
       handledAt: "2026-11-12T22:45:00Z",
     });
     await renderPage();
+    openSection("Transactions");
     const table = await testTransactionsTable();
 
     fireEvent.click(
@@ -687,13 +713,13 @@ test("Refresh shows a test transaction sent after the page loaded", async () => 
   ).toBeTruthy();
 });
 
-test("one bot hides the bot picker and names the bot in its heading", async () => {
+test("one bot shows its name where the bot picker would be", async () => {
   api.listOwnedBots.mockResolvedValue([HARVEST]);
   await renderPage();
 
   expect(screen.queryByRole("combobox", { name: "Bot" })).toBeNull();
   expect(
-    screen.getByRole("heading", { level: 2, name: "Bot: Harvest bot" }),
+    screen.getByText("Harvest bot", { selector: ".owner-bot-name" }),
   ).toBeTruthy();
   expect(picker("Currency")).toBeTruthy();
 });
@@ -705,20 +731,38 @@ test("one bot with one currency shows no picker row and names both", async () =>
   expect(screen.queryByRole("combobox")).toBeNull();
   expect(document.querySelector(".owner-pickers")).toBeNull();
   expect(
-    screen.getByRole("heading", { level: 2, name: "Bot: Ticket bot" }),
+    screen.getByText("Ticket bot", { selector: ".owner-bot-name" }),
   ).toBeTruthy();
   expect(
     screen.getByRole("heading", { level: 2, name: "Currency: TKT (Tickets)" }),
   ).toBeTruthy();
 });
 
+test("one section shows at a time, and a section keeps what was typed in it", async () => {
+  await renderPage();
+  const visible = () =>
+    screen
+      .getAllByRole("heading", { level: 2, hidden: false })
+      .map((heading) => heading.textContent);
+  typeInto(webhookField(), NEW_HOOK);
+  const atFirst = visible();
+
+  openSection("Transactions");
+  const afterTransactions = visible();
+  openSection("Bot config");
+
+  expect([atFirst, afterTransactions, visible()]).toEqual([
+    ["Bot config"],
+    ["Transactions"],
+    ["Bot config"],
+  ]);
+  expect(webhookField().value).toBe(NEW_HOOK);
+  expect(botRequestCounts("harvest")).toEqual([1, 1, 1]);
+});
+
 test("an owner with no bots sees the empty state", async () => {
   api.listOwnedBots.mockResolvedValue([]);
-  render(
-    <SessionProvider>
-      <BotOwner />
-    </SessionProvider>,
-  );
+  renderOwnerPage();
 
   expect(await screen.findByText("You don't own a bot yet")).toBeTruthy();
   expect(screen.queryByRole("combobox")).toBeNull();
@@ -731,6 +775,7 @@ test("a bot with no currency keeps its bot sections and says so", async () => {
   ]);
   api.listPendingTransactions.mockResolvedValue([]);
   await renderPage();
+  openSection("Currency config");
 
   choose("Bot", "Empty bot");
   await waitForSections();
@@ -748,6 +793,7 @@ test("a bot whose currencies are all inactive says so", async () => {
   ]);
   api.listPendingTransactions.mockResolvedValue([]);
   await renderPage();
+  openSection("Currency config");
 
   expect(group(/^Currency/).textContent).toContain(
     "Every currency of this bot is inactive",
@@ -776,6 +822,8 @@ test.each([
       hasWebhookSecret: true,
       webhookUrl,
       exchangesPaused: false,
+      wholePayouts: false,
+      exchangeCommand: null,
     });
     api.startWebhookTest.mockReturnValue(never());
     await renderPage();
@@ -807,6 +855,60 @@ test("pausing and resuming exchanges changes the state text and the button", asy
   expect(panel.getByRole("button", { name: "Pause exchanges" })).toBeTruthy();
   expect(api.pauseExchanges.mock.calls).toEqual([["harvest"]]);
   expect(api.resumeExchanges.mock.calls).toEqual([["harvest"]]);
+});
+
+test("the exchange command can be saved and then removed", async () => {
+  api.setExchangeCommand.mockResolvedValue(undefined);
+  api.removeExchangeCommand.mockResolvedValue(undefined);
+  await renderPage();
+  const panel = within(group(/^Exchange command$/));
+  const field = panel.getByLabelText<HTMLInputElement>("Command");
+  const removable = panel.queryByRole("button", { name: "Remove command" });
+
+  typeInto(field, "!exchange <amount> <currency>");
+  fireEvent.click(panel.getByRole("button", { name: "Save command" }));
+  fireEvent.click(await panel.findByRole("button", { name: "Remove command" }));
+  await waitFor(() => expect(field.value).toBe(""));
+
+  expect(removable).toBeNull();
+  expect(api.setExchangeCommand.mock.calls).toEqual([
+    ["harvest", "!exchange <amount> <currency>"],
+  ]);
+  expect(api.removeExchangeCommand.mock.calls).toEqual([["harvest"]]);
+});
+
+function wholeAmountsSwitch() {
+  return screen.getByRole<HTMLInputElement>("switch", {
+    name: "Only pay out whole amounts",
+  });
+}
+
+test("the whole amounts switch saves each way for the picked bot", async () => {
+  api.requireWholePayouts.mockResolvedValue(undefined);
+  api.allowDecimalPayouts.mockResolvedValue(undefined);
+  await renderPage();
+  const before = wholeAmountsSwitch().checked;
+
+  fireEvent.click(wholeAmountsSwitch());
+  await waitFor(() => expect(wholeAmountsSwitch().checked).toBe(true));
+  fireEvent.click(wholeAmountsSwitch());
+  await waitFor(() => expect(wholeAmountsSwitch().checked).toBe(false));
+
+  expect(before).toBe(false);
+  expect(api.requireWholePayouts.mock.calls).toEqual([["harvest"]]);
+  expect(api.allowDecimalPayouts.mock.calls).toEqual([["harvest"]]);
+});
+
+test("the whole amounts switch goes back when saving fails", async () => {
+  api.requireWholePayouts.mockRejectedValue(
+    new ApiError(403, "You don't own that bot."),
+  );
+  await renderPage();
+
+  fireEvent.click(wholeAmountsSwitch());
+
+  expect(await screen.findByText("You don't own that bot.")).toBeTruthy();
+  expect(wholeAmountsSwitch().checked).toBe(false);
 });
 
 test("the webhook field says a URL switches the event feed off", async () => {

@@ -5,19 +5,23 @@ from contextlib import asynccontextmanager
 
 import httpx
 import psycopg
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from redis import Redis
 from starlette.concurrency import run_in_threadpool
 
+from app.admin import log as admin_log_routes
 from app.admin import routes as admin_routes
+from app.admin import viewing as viewing_routes
 from app.admin.first_admin import seed_first_admins
+from app.admin.log import log_admin_change
 from app.auth import routes as auth_routes
 from app.auth.discord import DiscordOAuth
 from app.auth.sessions import SESSION_COOKIE, hash_secret
 from app.blocking import routes as blocking_routes
+from app.bots import directory as bot_directory_routes
 from app.bots import events as event_routes
 from app.bots import live as live_routes
 from app.bots import routes as bot_routes
@@ -55,8 +59,11 @@ DASHBOARD_ROUTES = (
     auth_routes,
     me_routes,
     owner_routes,
+    bot_directory_routes,
     blocking_routes,
     admin_routes,
+    viewing_routes,
+    admin_log_routes,
     transaction_detail_routes,
 )
 
@@ -119,8 +126,10 @@ def install_routes(app: FastAPI) -> None:
     for module in BOT_FACING_ROUTES:
         app.include_router(module.router)
 
+    logs_admin_changes = Depends(log_admin_change, scope="function")
+
     for module in DASHBOARD_ROUTES:
-        app.include_router(module.router, include_in_schema=False)
+        app.include_router(module.router, include_in_schema=False, dependencies=[logs_admin_changes])
 
     @app.api_route("/health", methods=["GET", "HEAD"], include_in_schema=False)
     def read_health(request: Request) -> dict[str, str]:

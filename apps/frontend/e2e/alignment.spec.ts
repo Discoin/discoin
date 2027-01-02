@@ -88,7 +88,8 @@ const BASELINE_PAGES = [
   "/transactions",
   "/admin",
   "/currency/OAT",
-  "/owner",
+  "/owner/transactions",
+  "/owner/blacklist",
 ];
 
 for (const width of [DESKTOP_WIDTH, PHONE_WIDTH]) {
@@ -110,14 +111,14 @@ for (const width of [DESKTOP_WIDTH, PHONE_WIDTH]) {
     await openPage(page, "/owner");
     await showNewApiToken(page);
 
-    await expectSharedBaselines(page, [...SHARED_LINES, SECRET_LINE]);
+    await expectSharedBaselines(page, [SECRET_LINE]);
   });
 
   test(`text on one line shares a baseline in the reversal review at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
-    await openPage(page, "/owner");
+    await openPage(page, "/owner/blacklist");
     await openOwnerReversalReview(page);
 
     await expectSharedBaselines(page);

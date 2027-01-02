@@ -233,7 +233,7 @@ def test_the_read_does_not_wait_for_row_locks(client: TestClient, database_url: 
     block_id = scene.block(BOT_REASON, bot_id=scene.oat_bot)
     transaction_id = scene.undone_by(block_id)
     log_in(client, scene.connection, RECEIVING_OWNER_ID)
-    owner = User(id=RECEIVING_OWNER_ID, username=None, avatar_hash=None, is_admin=False)
+    owner = User(id=RECEIVING_OWNER_ID, username=None, avatar_hash=None, is_admin=False, viewed_by=None)
 
     with psycopg.connect(database_url) as holder, psycopg.connect(database_url, row_factory=dict_row) as reader:
         holder.execute("SELECT 1 FROM transactions WHERE id = %s FOR UPDATE", (transaction_id,))
@@ -287,7 +287,7 @@ def test_privilege_and_private_fields_come_from_one_statement(
 ) -> None:
     transaction_id = scene.undone_by(scene.block(SITE_WIDE_REASON), "Cancelled")
     log_in(client, scene.connection, viewer_id)
-    viewer = User(id=viewer_id, username=None, avatar_hash=None, is_admin=False)
+    viewer = User(id=viewer_id, username=None, avatar_hash=None, is_admin=False, viewed_by=None)
 
     with psycopg.connect(database_url, row_factory=dict_row) as reader:
         revoking = RevokingAfterEachStatement(reader, revocation(scene))

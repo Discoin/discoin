@@ -135,6 +135,8 @@ describe("owner settings", () => {
       hasWebhookSecret: false,
       webhookUrl: null,
       exchangesPaused: false,
+      wholePayouts: true,
+      exchangeCommand: null,
     });
     expect(error.field).toBe("webhookUrl");
     expect(after).toEqual({
@@ -143,6 +145,8 @@ describe("owner settings", () => {
       hasWebhookSecret: true,
       webhookUrl: "https://bot.example.com/hook",
       exchangesPaused: false,
+      wholePayouts: true,
+      exchangeCommand: null,
     });
     expect(await settle(api.getCurrencySettings(OATS.id))).toEqual({
       dailyCap: 5_000,
@@ -163,6 +167,36 @@ describe("owner settings", () => {
       "OAT is paused by its bot owner, so it can't be converted right now.",
     ]);
     expect(payout).toBeGreaterThan(0);
+  });
+
+  test("the bot list shows each saved command and skips bots with nothing to trade", async () => {
+    const api = createMockApi();
+    await settle(api.setExchangeCommand(TICKET_BOT_ID, " !swap "));
+    await settle(api.removeExchangeCommand(OAT_BOT_ID));
+    const bots = await settle(api.listBots());
+
+    expect(
+      bots.map(({ name, exchangeCommand, currencies }) => [
+        name,
+        exchangeCommand,
+        currencies.map((currency) => currency.abbreviation),
+      ]),
+    ).toEqual([
+      ["Harvest bot", null, ["OAT", "SCR"]],
+      ["Rock bot", null, ["PBL"]],
+      ["Ticket bot", "!swap", ["TKT"]],
+    ]);
+  });
+
+  test("whole amounts round a quote down until the owner allows decimals", async () => {
+    const api = createMockApi();
+    await settle(api.requireWholePayouts(OAT_BOT_ID));
+    const whole = await settle(api.getQuote(PEBBLES.id, OATS.id, 1_000));
+    await settle(api.allowDecimalPayouts(OAT_BOT_ID));
+    const exact = await settle(api.getQuote(PEBBLES.id, OATS.id, 1_000));
+
+    expect(Number.isInteger(exact)).toBe(false);
+    expect(whole).toBe(Math.floor(exact));
   });
 
   test("a test transaction is settled once and never listed as a real one", async () => {
@@ -287,16 +321,28 @@ describe("blocking", () => {
 
   test("an owner sees every global ban, marked global, and can't lift one", async () => {
     const api = createMockApi();
-    const globalBans = await settle(api.globalBlocks.list());
+    const adminView = await settle(api.globalBlocks.list());
+    const globalBans = adminView.filter((user) => user.level === "global");
     const ownerView = await settle(api.botBlocks(OAT_BOT_ID).list());
     const error = await apiErrorOf(
       api.botBlocks(OAT_BOT_ID).unblock(globalBans[0].userId),
     );
 
     expect(ownerView).toEqual(expect.arrayContaining(globalBans));
-    expect(globalBans.every((user) => user.level === "global")).toBe(true);
+    expect(globalBans).not.toEqual([]);
     expect(error.status).toBe(404);
-    expect(await settle(api.globalBlocks.list())).toEqual(globalBans);
+    expect(await settle(api.globalBlocks.list())).toEqual(adminView);
+  });
+
+  test("an admin sees the blocks of every bot owner with the bot's name", async () => {
+    const api = createMockApi();
+    const adminView = await settle(api.globalBlocks.list());
+
+    expect(
+      adminView
+        .filter((user) => user.level === "bot")
+        .map((user) => user.blockedFrom),
+    ).toEqual(["Harvest bot", "Gems"]);
   });
 
   test("a block cancels the user's Pending transactions with the bot's currencies", async () => {

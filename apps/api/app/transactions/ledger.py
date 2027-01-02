@@ -9,7 +9,7 @@ from psycopg.rows import DictRow
 
 from app.bots.feed import lock_feeds_of_both_sides
 from app.core.errors import ApiError
-from app.currencies.curve import give_back, max_amount
+from app.currencies.curve import CENT, floor_whole, give_back, max_amount
 from app.currencies.queries import record_history
 from app.transactions.exchange import (
     ExchangeSide,
@@ -157,7 +157,7 @@ def require_within_daily_caps(
         exceeded.append((max(outgoing, NOTHING_LEFT), f"{source.abbreviation}'s daily outgoing cap"))
 
     if incoming is not None and paid_out > incoming:
-        exceeded.append((max_amount(incoming, source.curve, target.curve), f"{target.abbreviation}'s daily cap"))
+        exceeded.append((most_sendable(incoming, source, target), f"{target.abbreviation}'s daily cap"))
 
     if not exceeded:
         return
@@ -169,3 +169,15 @@ def require_within_daily_caps(
         "amount",
         maxAmount=float(most),
     )
+
+
+def most_sendable(cap_left: Decimal, source: ExchangeSide, target: ExchangeSide) -> Decimal | None:
+    if not target.whole_payouts:
+        return max_amount(cap_left, source.curve, target.curve)
+
+    whole_left = floor_whole(cap_left)
+    if whole_left <= 0:
+        return NOTHING_LEFT
+
+    # max_amount rounds down, so without the extra cent this amount would pay out one whole coin less.
+    return max_amount(whole_left, source.curve, target.curve) + CENT

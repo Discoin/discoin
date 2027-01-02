@@ -1,4 +1,5 @@
 import type { ComponentChildren, Ref } from "preact";
+import { useLocation } from "preact-iso";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "../../api/client.js";
 import type { BotWithCurrencies, Currency } from "../../api/types.js";
@@ -8,6 +9,11 @@ import {
   currencyPickerOption,
 } from "../../components/currency/currencyPickerOption.jsx";
 import { PageIntro } from "../../components/layout/PageIntro.jsx";
+import {
+  SectionNav,
+  sectionTitle,
+  type Section,
+} from "../../components/layout/SectionNav.jsx";
 import { RequireLogin } from "../../components/session/RequireLogin.jsx";
 import { EmptyState } from "../../components/shared/EmptyState.jsx";
 import { Loadable } from "../../components/shared/Loadable.jsx";
@@ -15,8 +21,17 @@ import { Picker, type PickerOption } from "../../components/shared/Picker.jsx";
 import { findCurrency } from "../../lib/currencies.js";
 import { usePageTitle } from "../../lib/usePageTitle.js";
 import { useRequest } from "../../lib/useRequest.js";
+import { BotBlacklist } from "./BotBlacklist.jsx";
 import { BotSections } from "./BotSections.jsx";
+import { BotTransactions } from "./BotTransactions.jsx";
 import { CurrencySections } from "./CurrencySections.jsx";
+import {
+  BLACKLIST,
+  BOT_CONFIG,
+  CURRENCY_CONFIG,
+  OWNER_SECTIONS,
+  TRANSACTIONS,
+} from "./sections.js";
 import { SwitchConfirm } from "./SwitchConfirm.jsx";
 import {
   createUnsavedChanges,
@@ -86,26 +101,41 @@ function botPickerOption(bot: BotWithCurrencies): PickerOption {
 }
 
 interface GroupProps {
+  section: Section;
   id: string;
-  title: string;
+  shownTitle?: string;
   tracker: UnsavedChanges;
   headingRef?: Ref<HTMLHeadingElement>;
   children: ComponentChildren;
 }
 
-function Group({ id, title, tracker, headingRef, children }: GroupProps) {
+function Group({
+  section,
+  id,
+  shownTitle,
+  tracker,
+  headingRef,
+  children,
+}: GroupProps) {
+  const { path } = useLocation();
   const focusable = headingRef === undefined ? undefined : -1;
 
   return (
     <UnsavedChangesContext.Provider value={tracker}>
-      <section class="owner-group" aria-labelledby={id}>
+      <section
+        class="owner-group"
+        aria-labelledby={id}
+        hidden={path !== section.path}
+      >
         <h2
           id={id}
           ref={headingRef}
           tabIndex={focusable}
-          class="owner-group__title"
+          class={
+            shownTitle === undefined ? "visually-hidden" : "owner-group__title"
+          }
         >
-          {title}
+          {shownTitle ?? section.label}
         </h2>
         {children}
       </section>
@@ -118,8 +148,8 @@ function NoCurrency({ bot }: { bot: BotWithCurrencies }) {
     return (
       <EmptyState title="This bot has no currency yet">
         <p>
-          Ask a Discoin admin to add a currency to {bot.name}. The bot settings
-          above still work.
+          Ask a Discoin admin to add a currency to {bot.name}. Its bot config
+          still works.
         </p>
       </EmptyState>
     );
@@ -129,8 +159,7 @@ function NoCurrency({ bot }: { bot: BotWithCurrencies }) {
     <EmptyState title="Every currency of this bot is inactive">
       <p>
         A Discoin admin has to reactivate a currency of {bot.name} before you
-        can change its name or daily caps here. The bot settings above still
-        work.
+        can change its name or daily caps here. The bot config still works.
       </p>
     </EmptyState>
   );
@@ -152,7 +181,7 @@ function DeactivatedCurrency({ currency }: { currency: Currency }) {
         <p>
           A Discoin admin deactivated {currencyLabel(currency)}. Its name, value
           and daily caps stay hidden here until an admin reactivates it. The bot
-          settings above still work.
+          config still works.
         </p>
       </EmptyState>
     </div>
@@ -255,26 +284,39 @@ function OwnerWorkspace({ bots, onCurrencyChanged }: OwnerWorkspaceProps) {
     applySelection(change.selection);
   }
 
-  const botTitle = showsBotPicker ? "Bot" : `Bot: ${bot.name}`;
   const currencyTitle =
     showsCurrencyPicker || currency === null
-      ? "Currency"
+      ? undefined
       : `Currency: ${currencyChoiceLabel(currency)}`;
 
   return (
     <>
-      {(showsBotPicker || showsCurrencyPicker) && (
+      {showsBotPicker ? (
         <div class="owner-pickers">
-          {showsBotPicker && (
-            <Picker
-              label="Bot"
-              options={bots.map(botPickerOption)}
-              value={bot.id}
-              unavailableReason={unavailableReason}
-              onChange={chooseBot}
-            />
-          )}
-          {showsCurrencyPicker && (
+          <Picker
+            label="Bot"
+            options={bots.map(botPickerOption)}
+            value={bot.id}
+            unavailableReason={unavailableReason}
+            onChange={chooseBot}
+          />
+        </div>
+      ) : (
+        <p class="owner-bot-name">{bot.name}</p>
+      )}
+      <SectionNav label="Bot owner sections" sections={OWNER_SECTIONS} />
+      <Group section={BOT_CONFIG} id="bot-group" tracker={botChanges}>
+        <BotSections key={bot.id} bot={bot} />
+      </Group>
+      <Group
+        section={CURRENCY_CONFIG}
+        id="currency-group"
+        shownTitle={currencyTitle}
+        tracker={currencyChanges}
+        headingRef={currencyHeadingRef}
+      >
+        {showsCurrencyPicker && (
+          <div class="owner-pickers">
             <Picker
               key={bot.id}
               label="Currency"
@@ -283,23 +325,23 @@ function OwnerWorkspace({ bots, onCurrencyChanged }: OwnerWorkspaceProps) {
               unavailableReason={unavailableReason}
               onChange={chooseCurrency}
             />
-          )}
-        </div>
-      )}
-      <Group id="bot-group" title={botTitle} tracker={botChanges}>
-        <BotSections key={bot.id} bot={bot} />
-      </Group>
-      <Group
-        id="currency-group"
-        title={currencyTitle}
-        tracker={currencyChanges}
-        headingRef={currencyHeadingRef}
-      >
+          </div>
+        )}
         <CurrencyContent
           bot={bot}
           currency={currency}
           onCurrencyChanged={onCurrencyChanged}
         />
+      </Group>
+      <Group
+        section={TRANSACTIONS}
+        id="transactions-group"
+        tracker={botChanges}
+      >
+        <BotTransactions key={bot.id} bot={bot} />
+      </Group>
+      <Group section={BLACKLIST} id="blacklist-group" tracker={botChanges}>
+        <BotBlacklist key={bot.id} bot={bot} />
       </Group>
       {pendingSwitch !== null && (
         <SwitchConfirm
@@ -341,15 +383,13 @@ function OwnedBots() {
 }
 
 export function BotOwner() {
-  usePageTitle("Bot owner");
+  usePageTitle(sectionTitle("Bot owner", OWNER_SECTIONS, useLocation().path));
 
   return (
     <div class="page">
       <PageIntro title="Bot owner">
-        Settings for your bots and the currencies they run. A bot's API token,
-        webhook, blocked users and pending transactions cover all of its
-        currencies. Name, value, liquidity and daily caps belong to one
-        currency.
+        Settings for your bots and the currencies they run. Everything outside
+        Currency config covers all currencies of the bot.
       </PageIntro>
       <RequireLogin access="user">{() => <OwnedBots />}</RequireLogin>
     </div>

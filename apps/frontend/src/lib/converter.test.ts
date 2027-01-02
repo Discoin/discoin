@@ -1,15 +1,16 @@
 import { describe, expect, test } from "vitest";
 
-import type { Currency } from "../api/types.js";
 import { convert, parseAmount, type ConverterInput } from "./converter.js";
+import type { TradeableCurrency } from "./currencies.js";
 
-function currency(abbreviation: string, reserve: number): Currency {
+function currency(abbreviation: string, reserve: number): TradeableCurrency {
   return {
     id: abbreviation,
     abbreviation,
     name: abbreviation,
     reserve,
     active: true,
+    wholePayouts: false,
     change24h: 0,
     valueHistory: [],
   };
@@ -113,6 +114,42 @@ describe("convert", () => {
     expect(convert(input("send", "0.01")).error).toEqual({
       side: "send",
       message: "This amount is too small to buy any GEM.",
+    });
+  });
+
+  describe("into a currency that only pays out whole amounts", () => {
+    const WHOLE_GEM = { ...GEM, wholePayouts: true };
+
+    test("rounds the payout down", () => {
+      const result = convert({ ...input("send", "1000"), to: WHOLE_GEM });
+
+      expect(result.receiveText).toBe("99.00");
+      expect(result.effectiveRate).toBeCloseTo(0.099, 6);
+    });
+
+    test("finds what to send for a whole payout", () => {
+      const result = convert({ ...input("receive", "99"), to: WHOLE_GEM });
+
+      expect(result.sendText).toBe("990.99");
+      expect(result.receiveText).toBe("99");
+      expect(result.error).toBeUndefined();
+    });
+
+    test("flags a payout with decimals", () => {
+      const result = convert({ ...input("receive", "99.9"), to: WHOLE_GEM });
+
+      expect(result.error).toEqual({
+        side: "receive",
+        message: "GEM only pays out whole amounts, like 12.",
+      });
+    });
+
+    test("flags an amount worth less than one coin", () => {
+      const result = convert({ ...input("send", "5"), to: WHOLE_GEM });
+
+      expect(result.error?.message).toBe(
+        "This amount is too small to buy any GEM.",
+      );
     });
   });
 

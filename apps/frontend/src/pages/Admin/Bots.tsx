@@ -1,6 +1,8 @@
 import { useRef, useState } from "preact/hooks";
 import { api } from "../../api/client.js";
 import type { AdminBot } from "../../api/types.js";
+import { useCurrentUser } from "../../components/session/SessionProvider.jsx";
+import { ActionStatus } from "../../components/shared/ActionStatus.jsx";
 import { Button } from "../../components/shared/Button.jsx";
 import { Dialog } from "../../components/shared/Dialog.jsx";
 import { EmptyState } from "../../components/shared/EmptyState.jsx";
@@ -8,8 +10,9 @@ import { TableFrame } from "../../components/shared/TableFrame.jsx";
 import { formatQuantity } from "../../lib/format.js";
 import { BotForm } from "./BotForm.jsx";
 import { RemovalDialog } from "./RemovalDialog.jsx";
-import { EditButton, RemoveButton } from "./RowButtons.jsx";
+import { EditButton, RemoveButton, ViewAsOwnerButton } from "./RowButtons.jsx";
 import { useFocusAfterClose } from "./useFocusAfterClose.js";
+import { useViewAsOwner } from "./useViewAsOwner.js";
 import "../../components/shared/DataTable.scss";
 
 type OpenDialog =
@@ -28,6 +31,7 @@ export function Bots({ bots, onChange }: BotsProps) {
   const addRef = useRef<HTMLButtonElement>(null);
   const focusAdd = useFocusAfterClose(addRef);
   const close = () => setDialog({ kind: "closed" });
+  const viewing = useViewAsOwner();
 
   async function finish() {
     await onChange();
@@ -59,8 +63,10 @@ export function Bots({ bots, onChange }: BotsProps) {
           bots={bots}
           onEdit={(bot) => setDialog({ kind: "edit", bot })}
           onRemove={(bot) => setDialog({ kind: "remove", bot })}
+          onViewAsOwner={viewing.viewAsOwnerOf}
         />
       )}
+      <ActionStatus state={viewing.state} inlineFields={[]} />
       {dialog.kind === "add" && (
         <Dialog title="Add a bot" onClose={close}>
           <BotForm bot={null} onSaved={finish} onCancel={close} />
@@ -91,9 +97,12 @@ interface BotTableProps {
   bots: AdminBot[];
   onEdit: (bot: AdminBot) => void;
   onRemove: (bot: AdminBot) => void;
+  onViewAsOwner: (bot: AdminBot) => void;
 }
 
-function BotTable({ bots, onEdit, onRemove }: BotTableProps) {
+function BotTable({ bots, onEdit, onRemove, onViewAsOwner }: BotTableProps) {
+  const user = useCurrentUser();
+
   return (
     <TableFrame label="Bots">
       <table class="data-table">
@@ -103,6 +112,7 @@ function BotTable({ bots, onEdit, onRemove }: BotTableProps) {
             <th scope="col">Bot</th>
             <th scope="col">Edit</th>
             <th scope="col">Remove</th>
+            <th scope="col">View</th>
             <th scope="col" class="data-table__number">
               Discord ID
             </th>
@@ -126,6 +136,16 @@ function BotTable({ bots, onEdit, onRemove }: BotTableProps) {
                   subject={bot.name}
                   onClick={() => onRemove(bot)}
                 />
+              </td>
+              <td>
+                {bot.ownerId === user?.userId ? (
+                  <span class="admin__status">You own it</span>
+                ) : (
+                  <ViewAsOwnerButton
+                    subject={bot.name}
+                    onClick={() => onViewAsOwner(bot)}
+                  />
+                )}
               </td>
               <td class="data-table__number">{bot.discordId}</td>
               <td class="data-table__number">{bot.ownerId}</td>

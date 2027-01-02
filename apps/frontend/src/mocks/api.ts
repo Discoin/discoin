@@ -3,6 +3,7 @@ import { ApiError, TRANSACTION_ID_FIELD } from "../api/errors.js";
 import type {
   AdminBot,
   AdminCurrency,
+  AdminLogEntry,
   AdminUser,
   BlockedUser,
   BlockLevel,
@@ -16,6 +17,7 @@ import type {
   CurrencyLabel,
   CurrencySettings,
   CurrentUser,
+  ListedBot,
   NewCurrency,
   PendingTransaction,
   RemovalPreview,
@@ -27,9 +29,13 @@ import type {
   WebhookTestPath,
   WebhookTestProgress,
 } from "../api/types.js";
-import { hasAtMostCents, MAX_SEND_AMOUNT } from "../lib/converter.js";
 import {
-  calculatePayout,
+  hasAtMostCents,
+  MAX_SEND_AMOUNT,
+  payoutBetween,
+} from "../lib/converter.js";
+import { tradeable } from "../lib/currencies.js";
+import {
   currencyValue,
   reservesAfterUndo,
   startingReserve,
@@ -60,6 +66,7 @@ import {
   sampleTransactions,
   sampleWeeklyMedians,
 } from "./data.js";
+import { loggingOwnerChanges } from "./adminLog.js";
 import { failedLogout, logoutFails } from "./failingLogout.js";
 import { marketStartsInactive } from "./inactiveMarket.js";
 import {
@@ -102,6 +109,7 @@ const TOKEN_ALPHABET =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 const MAX_RESERVE = 99_999_999_999_999.99;
 const MAX_RESERVE_TEXT = "99,999,999,999,999.99";
+const MAX_COMMAND_LENGTH = 100;
 const PICK_A_BOT = "Pick the bot that runs this currency.";
 
 interface ReserveTerms {
@@ -130,6 +138,8 @@ interface MockState {
   globalBlocks: BlockedUser[];
   admins: AdminUser[];
   loggedIn: boolean;
+  viewingAs: string | null;
+  adminLog: AdminLogEntry[];
   webhookTests: Record<string, MockWebhookTest>;
   testTransactions: MockTestTransaction[];
 }
@@ -172,6 +182,8 @@ function sampleState(): MockState {
     globalBlocks: sampleGlobalBlocks,
     admins: sampleAdmins,
     loggedIn: true,
+    viewingAs: null,
+    adminLog: [],
     webhookTests: {},
     testTransactions: sampleTestTransactions,
   });
@@ -238,7 +250,7 @@ function discordUserId(value: string, field: string): string {
   if (!DISCORD_ID_PATTERN.test(trimmed)) {
     throw new ApiError(
       400,
-      "Enter a Discord user ID, like 412358906715234305.",
+      "Enter a Discord user ID, like 123456789012345678.",
       field,
     );
   }
@@ -310,6 +322,19 @@ function webhookUrl(value: string): string {
   }
 
   return trimmed;
+}
+
+function checkedCommand(value: string): string {
+  const command = requiredText(value, "exchangeCommand", "command");
+  if (command.length > MAX_COMMAND_LENGTH) {
+    throw new ApiError(
+      400,
+      `The command can have at most ${MAX_COMMAND_LENGTH} characters.`,
+      "exchangeCommand",
+    );
+  }
+
+  return command;
 }
 
 function randomToken(prefix: string): string {
@@ -392,6 +417,8 @@ function mergedBlocks(
 
 interface BlockStore {
   level: BlockLevel;
+  bot: () => BotName | null;
+  blockerName: () => string;
   read: () => BlockedUser[];
   write: (users: BlockedUser[]) => void;
   readInherited: () => BlockedUser[];
@@ -426,11 +453,15 @@ function createBlockList(store: BlockStore): BlockListApi {
       throw new ApiError(409, "That user is already blocked.", "userId");
     }
 
+    const blockingBot = store.bot();
     const blocked = {
       userId: id,
       reason: checkedReason,
       blockedAt: new Date().toISOString(),
       level,
+      botId: blockingBot?.id ?? null,
+      blockedFrom: blockingBot?.name ?? null,
+      blockedBy: store.blockerName(),
     };
     const toReverse = reverse === undefined ? [] : findReversible(id, reverse);
 
@@ -464,7 +495,11 @@ function createBlockList(store: BlockStore): BlockListApi {
 
 export function createMockApi(): DiscoinApi {
   const state = initialState();
-  const viewerId = mockViewerId();
+  const signedInId = mockViewerId();
+
+  function viewerId(): string {
+    return state.viewingAs ?? signedInId;
+  }
 
   function currency(id: string): Currency {
     const found = state.currencies.find((candidate) => candidate.id === id);
@@ -501,7 +536,7 @@ export function createMockApi(): DiscoinApi {
   }
 
   function requireOwnerOf(found: MockBot, subject: string): MockBot {
-    if (found.ownerId !== viewerId) {
+    if (found.ownerId !== viewerId()) {
       throw new ApiError(403, `You don't own that ${subject}.`);
     }
 
@@ -558,6 +593,8 @@ export function createMockApi(): DiscoinApi {
       hasWebhookSecret,
       webhookUrl,
       exchangesPaused,
+      wholePayouts,
+      exchangeCommand,
     } = ownedBot(botId);
 
     return {
@@ -566,6 +603,8 @@ export function createMockApi(): DiscoinApi {
       hasWebhookSecret,
       webhookUrl,
       exchangesPaused,
+      wholePayouts,
+      exchangeCommand,
     };
   }
 
@@ -579,13 +618,30 @@ export function createMockApi(): DiscoinApi {
   }
 
   function currentUsersBots(): MockBot[] {
-    return byName(state.bots).filter((found) => found.ownerId === viewerId);
+    return byName(state.bots).filter((found) => found.ownerId === viewerId());
   }
 
   function currenciesOf(botId: string): Currency[] {
     return state.currencies
       .filter((found) => state.botIds[found.id] === botId)
       .sort((a, b) => a.abbreviation.localeCompare(b.abbreviation));
+  }
+
+  function listedBots(): ListedBot[] {
+    return byName(state.bots)
+      .map(({ id, name, exchangeCommand, wholePayouts }) => ({
+        id,
+        name,
+        exchangeCommand,
+        wholePayouts,
+        currencies: currenciesOf(id)
+          .filter((found) => found.active)
+          .map((found) => ({
+            abbreviation: found.abbreviation,
+            name: found.name,
+          })),
+      }))
+      .filter((listed) => listed.currencies.length > 0);
   }
 
   function labelOf(currencyId: string): CurrencyLabel {
@@ -901,10 +957,7 @@ export function createMockApi(): DiscoinApi {
 
     requireActive(from, "fromCurrencyId");
     requireActive(to, "toCurrencyId");
-    const payout = calculatePayout(amount, {
-      from: from.reserve,
-      to: to.reserve,
-    });
+    const payout = payoutBetween(from, tradeable(to, listedBots()), amount);
     if (payout === 0) {
       throw new ApiError(
         400,
@@ -920,7 +973,7 @@ export function createMockApi(): DiscoinApi {
   }
 
   function viewerAsAdmin(): AdminUser | undefined {
-    return state.admins.find((admin) => admin.userId === viewerId);
+    return state.admins.find((admin) => admin.userId === viewerId());
   }
 
   function currentUser(): CurrentUser | null {
@@ -934,11 +987,12 @@ export function createMockApi(): DiscoinApi {
     }));
 
     return {
-      userId: viewerId,
+      userId: viewerId(),
       username: admin === undefined ? null : admin.username,
       avatarUrl: SAMPLE_AVATAR,
       defaultAvatarUrl: SAMPLE_AVATAR,
       isAdmin: admin !== undefined,
+      viewedByAdmin: state.viewingAs !== null,
       ownedBots,
     };
   }
@@ -947,7 +1001,7 @@ export function createMockApi(): DiscoinApi {
     if (!state.loggedIn) return null;
 
     return {
-      userId: viewerId,
+      userId: viewerId(),
       isAdmin: viewerAsAdmin() !== undefined,
       ownsALiveBot: currentUsersBots().length > 0,
     };
@@ -1105,7 +1159,53 @@ export function createMockApi(): DiscoinApi {
     }).map(labeled);
   }
 
-  return {
+  function nameOfUser(userId: string): string {
+    const admin = state.admins.find((found) => found.userId === userId);
+
+    return admin?.username ?? userId;
+  }
+
+  function logChange(
+    action: string,
+    targetId: string | null,
+    details: Record<string, unknown>,
+  ): void {
+    const changed = state.currencies.find((found) => found.id === targetId);
+    const botId = changed === undefined ? targetId : botIdOf(changed.id);
+    const entry: AdminLogEntry = {
+      id: state.adminLog.length + 1,
+      loggedAt: new Date().toISOString(),
+      adminName: nameOfUser(signedInId),
+      ownerName: state.viewingAs === null ? null : nameOfUser(state.viewingAs),
+      action,
+      botName: botId === null ? null : bot(botId).name,
+      currency: changed === undefined ? null : changed.abbreviation,
+      details,
+    };
+    state.adminLog = [entry, ...state.adminLog];
+  }
+
+  const everywhere = createBlockList({
+    level: "global",
+    bot: () => null,
+    blockerName: () => nameOfUser(viewerId()),
+    read: () => state.globalBlocks,
+    write: (users) => {
+      state.globalBlocks = users;
+    },
+    readInherited: () =>
+      [state.botBlocks, state.currencyBlocks].flatMap((blocks) =>
+        Object.values(blocks).flat(),
+      ),
+    findReversible: (userId, reverse) =>
+      reversibleBy(userId, reverse, adminReversalFilter(reverse)),
+    findCancellable: (userId) => pendingOf(userId, () => true),
+    record: (blocked) => recordBlock(blocked, null),
+    lift: (userId) => liftBlock(userId, null),
+    undo: undoForBlock,
+  });
+
+  const api: DiscoinApi = {
     listCurrencies: () =>
       respond(() => state.currencies.filter((found) => found.active)),
     getCurrency: (abbreviation) =>
@@ -1137,12 +1237,14 @@ export function createMockApi(): DiscoinApi {
       }),
     getQuote: (fromCurrencyId, toCurrencyId, amount) =>
       respond(() => quote(fromCurrencyId, toCurrencyId, amount)),
+    listBots: () => respond(listedBots),
     getMe: () => respond(currentUser),
     logout: () =>
       respond(() => {
         if (logoutFails()) throw failedLogout();
 
         state.loggedIn = false;
+        state.viewingAs = null;
       }),
     listRecentTransactions: () => respond(() => labeledWhere(() => true)),
     getTransaction: (transactionId) =>
@@ -1154,7 +1256,7 @@ export function createMockApi(): DiscoinApi {
       ),
     listMyTransactions: () =>
       respond(() =>
-        labeledWhere((transaction) => senderOf(transaction) === viewerId),
+        labeledWhere((transaction) => senderOf(transaction) === viewerId()),
       ),
 
     listOwnedBots: () =>
@@ -1305,6 +1407,23 @@ export function createMockApi(): DiscoinApi {
           exchangesPaused: false,
         }));
       }),
+    setExchangeCommand: (botId, command) =>
+      respond(() => {
+        const exchangeCommand = checkedCommand(command);
+        updateOwnedBot(botId, (found) => ({ ...found, exchangeCommand }));
+      }),
+    removeExchangeCommand: (botId) =>
+      respond(() => {
+        updateOwnedBot(botId, (found) => ({ ...found, exchangeCommand: null }));
+      }),
+    requireWholePayouts: (botId) =>
+      respond(() => {
+        updateOwnedBot(botId, (found) => ({ ...found, wholePayouts: true }));
+      }),
+    allowDecimalPayouts: (botId) =>
+      respond(() => {
+        updateOwnedBot(botId, (found) => ({ ...found, wholePayouts: false }));
+      }),
     setDailyCap: (currencyId, cap) =>
       respond(() => {
         writableCurrency(currencyId);
@@ -1365,6 +1484,8 @@ export function createMockApi(): DiscoinApi {
     botBlocks: (botId) =>
       createBlockList({
         level: "bot",
+        bot: () => bot(botId),
+        blockerName: () => nameOfUser(viewerId()),
         read: () => lookup(state.botBlocks, ownedBot(botId).id, "bot"),
         write: (users) => {
           state.botBlocks[ownedBot(botId).id] = users;
@@ -1465,6 +1586,8 @@ export function createMockApi(): DiscoinApi {
           hasWebhookSecret: false,
           webhookUrl: null,
           exchangesPaused: false,
+          wholePayouts: false,
+          exchangeCommand: null,
         };
         state.bots = [...state.bots, added];
         state.botBlocks[added.id] = [];
@@ -1512,20 +1635,19 @@ export function createMockApi(): DiscoinApi {
           state.removedBots = [...state.removedBots, { id: botId, name }];
         });
       }),
-    globalBlocks: createBlockList({
-      level: "global",
-      read: () => state.globalBlocks,
-      write: (users) => {
-        state.globalBlocks = users;
-      },
-      readInherited: () => [],
-      findReversible: (userId, reverse) =>
-        reversibleBy(userId, reverse, adminReversalFilter(reverse)),
-      findCancellable: (userId) => pendingOf(userId, () => true),
-      record: (blocked) => recordBlock(blocked, null),
-      lift: (userId) => liftBlock(userId, null),
-      undo: undoForBlock,
-    }),
+    globalBlocks: {
+      ...everywhere,
+      unblockFromBot: (botId, userId) =>
+        respond(() => {
+          const blocks = lookup(state.botBlocks, botId, "bot");
+          if (!isListed(blocks, userId)) throw notFound("blocked user");
+
+          state.botBlocks[botId] = blocks.filter(
+            (user) => user.userId !== userId,
+          );
+          liftBlock(userId, botId);
+        }),
+    },
     listAdmins: () => respond(() => state.admins),
     grantAdmin: (userId) =>
       respond(() => {
@@ -1541,7 +1663,7 @@ export function createMockApi(): DiscoinApi {
       }),
     removeAdmin: (userId) =>
       respond(() => {
-        if (userId === viewerId) {
+        if (userId === viewerId()) {
           throw new ApiError(
             400,
             "You can't remove your own admin access. Ask another admin.",
@@ -1554,5 +1676,24 @@ export function createMockApi(): DiscoinApi {
 
         state.admins = state.admins.filter((admin) => admin.userId !== userId);
       }),
+    viewAsOwner: (ownerId) =>
+      respond(() => {
+        if (!state.bots.some((found) => found.ownerId === ownerId)) {
+          throw new ApiError(404, "No bot owner with that ID.", "ownerId");
+        }
+
+        logChange("Started viewing as an owner", null, { ownerId });
+        state.viewingAs = ownerId;
+      }),
+    stopViewingAsOwner: () =>
+      respond(() => {
+        logChange("Stopped viewing as the owner", null, {});
+        state.viewingAs = null;
+      }),
+    listAdminLog: () => respond(() => state.adminLog),
   };
+
+  return loggingOwnerChanges(api, (action, targetId, details) => {
+    if (state.viewingAs !== null) logChange(action, targetId, details);
+  });
 }

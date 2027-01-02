@@ -48,6 +48,10 @@ GUARDED_ROUTES = [
     pytest.param(*BOT_WRITE, "bot", id="bot write"),
     pytest.param("PUT", "/bots/{bot}/pause", None, "bot", id="pause"),
     pytest.param("DELETE", "/bots/{bot}/pause", None, "bot", id="resume"),
+    pytest.param("PUT", "/bots/{bot}/whole-payouts", None, "bot", id="whole payouts"),
+    pytest.param("DELETE", "/bots/{bot}/whole-payouts", None, "bot", id="decimal payouts"),
+    pytest.param("PUT", "/bots/{bot}/exchange-command", {"exchangeCommand": "!x"}, "bot", id="command write"),
+    pytest.param("DELETE", "/bots/{bot}/exchange-command", None, "bot", id="command removal"),
 ]
 DAILY_CAPS = pytest.mark.parametrize(
     ("path", "field"),
@@ -152,6 +156,8 @@ def test_bot_settings_start_empty(client: TestClient, owned_bot: UUID) -> None:
         "hasWebhookSecret": False,
         "webhookUrl": None,
         "exchangesPaused": False,
+        "wholePayouts": False,
+        "exchangeCommand": None,
     }
 
 

@@ -6,6 +6,7 @@ import {
   choosePickerOption,
   expectWcagComplianceInBothThemes,
   openPage,
+  openSection,
   pageSidewaysOverflow,
   picker,
   sidewaysOverflow,
@@ -47,6 +48,7 @@ test("the keyboard opens, closes and switches the currency, leaving the bot grou
 }) => {
   await openPage(page, "/owner");
   await webhookField(page).fill(CHANGED_HOOK);
+  await openSection(page, "Currency config");
   await pressOn(page, "Currency", ["ArrowDown"]);
   await expect(page.getByRole("listbox", { name: "Currency" })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -98,7 +100,7 @@ test("the open list fits a zoomed 320 by 200 screen without sideways scrolling",
   page,
 }) => {
   await page.setViewportSize(ZOOMED_VIEWPORT);
-  await openPage(page, "/owner");
+  await openPage(page, "/owner/currency");
   await picker(page, "Currency").click();
   const list = page.getByRole("listbox", { name: "Currency" });
   const box = await boxOf(list);
@@ -125,6 +127,7 @@ test("a currency deactivated while selected stays selected with a message", asyn
   await startWithRenamesFindingCurrencyDeactivated(page);
   await openPage(page, "/owner");
   await webhookField(page).fill(CHANGED_HOOK);
+  await openSection(page, "Currency config");
 
   await renameSelectedCurrency(page);
 
@@ -147,7 +150,7 @@ test("a save that got no answer says so and frees the pickers", async ({
   page,
 }) => {
   await startWithRenamesLosingConnection(page);
-  await openPage(page, "/owner");
+  await openPage(page, "/owner/currency");
   await renameSelectedCurrency(page);
 
   await expect(page.getByText(NO_ANSWER_MESSAGE)).toBeVisible();
@@ -166,7 +169,7 @@ test("a save that never answers keeps the pickers busy and focusable", async ({
   page,
 }) => {
   await startWithStalledRenames(page);
-  await openPage(page, "/owner");
+  await openPage(page, "/owner/currency");
   await renameSelectedCurrency(page);
   const bot = picker(page, "Bot");
 
@@ -187,7 +190,7 @@ test("the deactivated currency with its list open meets WCAG 2.2 AA in both them
   page,
 }) => {
   await startWithRenamesFindingCurrencyDeactivated(page);
-  await openPage(page, "/owner");
+  await openPage(page, "/owner/currency");
   await renameSelectedCurrency(page);
   await expect(page.getByText("OAT is inactive")).toBeVisible();
   await picker(page, "Currency").click();
@@ -200,7 +203,7 @@ test("busy pickers during a save meet WCAG 2.2 AA in both themes", async ({
   page,
 }) => {
   await startWithStalledRenames(page);
-  await openPage(page, "/owner");
+  await openPage(page, "/owner/currency");
   await renameSelectedCurrency(page);
   await expect(picker(page, "Bot")).toHaveAttribute("aria-disabled", "true");
 
@@ -208,7 +211,7 @@ test("busy pickers during a save meet WCAG 2.2 AA in both themes", async ({
 });
 
 test("each option is at least 24 by 24 px", async ({ page }) => {
-  await openPage(page, "/owner");
+  await openPage(page, "/owner/currency");
   await picker(page, "Currency").click();
   const options = page.getByRole("option");
   await expect(options).toHaveCount(2);

@@ -1,0 +1,20 @@
+@use "./nav-link";
+
+.section-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--line);
+
+  a {
+    @include nav-link.nav-link;
+    min-height: 2.25rem;
+
+    &[aria-current="page"] {
+      background-color: var(--surface-raised);
+      color: var(--ink);
+      box-shadow: inset 0 -2px 0 var(--accent);
+    }
+  }
+}

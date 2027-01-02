@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from fastapi import APIRouter
 
 from app.auth.sessions import AdminUser
@@ -6,6 +8,7 @@ from app.blocking.service import (
     BlockedUser,
     BlockRequest,
     BlockResult,
+    BlockScope,
     PreviewRequest,
     block_user,
     list_blocks,
@@ -58,3 +61,8 @@ def block_everywhere(admin: AdminUser, body: BlockRequest, db: Database, now: No
 @router.delete("/admin/blocks/{user_id}", status_code=204)
 def unblock_everywhere(admin: AdminUser, user_id: str, db: Database, now: Now) -> None:
     unblock_user(db, GLOBAL, user_id, admin.id, now)
+
+
+@router.delete("/admin/bots/{bot_id}/blocks/{user_id}", status_code=204)
+def unblock_for_owner(admin: AdminUser, bot_id: UUID, user_id: str, db: Database, now: Now) -> None:
+    unblock_user(db, BlockScope(bot_id), user_id, admin.id, now)

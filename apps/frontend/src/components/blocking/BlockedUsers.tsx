@@ -41,6 +41,74 @@ export function BlockedUsers({ blockList, scope }: BlockedUsersProps) {
   );
 }
 
+type Unblock = () => Promise<void>;
+
+function unblockOf(
+  blockList: BlockListApi,
+  user: BlockedUser,
+): Unblock | undefined {
+  const { unblockFromBot } = blockList;
+  const { botId, userId } = user;
+  if (user.level === blockList.level) return () => blockList.unblock(userId);
+  if (unblockFromBot === undefined || botId === null) return undefined;
+
+  return () => unblockFromBot(botId, userId);
+}
+
+function scopeOf(user: BlockedUser): string {
+  return user.level === "global" ? "everywhere" : `from ${user.blockedFrom}`;
+}
+
+function readOnlyLabel(user: BlockedUser): string {
+  return user.level === "global"
+    ? "Blocked by Discoin admins"
+    : `Blocked ${scopeOf(user)}`;
+}
+
+function BlockerCell({ user }: { user: BlockedUser }) {
+  return (
+    <td>
+      {user.blockedBy}
+      <span class="blocked-users__blocker-role">
+        {user.level === "global" ? "Discoin admin" : user.blockedFrom}
+      </span>
+    </td>
+  );
+}
+
+interface ActionCellProps {
+  user: BlockedUser;
+  unblock: Unblock | undefined;
+  pending: boolean;
+  onUnblock: (user: BlockedUser, unblock: Unblock) => void;
+}
+
+function ActionCell({ user, unblock, pending, onUnblock }: ActionCellProps) {
+  if (unblock === undefined) {
+    return (
+      <td>
+        <span class="blocked-users__badge">{readOnlyLabel(user)}</span>
+      </td>
+    );
+  }
+
+  return (
+    <td>
+      <Button
+        variant="outline"
+        disabled={pending}
+        onClick={() => onUnblock(user, unblock)}
+      >
+        Unblock
+        <span class="visually-hidden">
+          {" "}
+          {user.userId} {scopeOf(user)}
+        </span>
+      </Button>
+    </td>
+  );
+}
+
 interface BlockedUsersEditorProps extends BlockedUsersProps {
   users: BlockedUser[];
   onChange: (users: BlockedUser[]) => void;
@@ -57,6 +125,7 @@ function BlockedUsersEditor({
   const openerRef = useRef<HTMLButtonElement>(null);
   const pending = action.state.status === "pending";
   const closeDialog = () => setDialogOpen(false);
+  const showsBlockers = blockList.level === "global";
 
   function finishBlock(blocked: BlockedUser) {
     onChange([blocked, ...users]);
@@ -70,13 +139,13 @@ function BlockedUsersEditor({
     opener.focus();
   }
 
-  function unblock(unblocked: BlockedUser) {
+  function lift(unblocked: BlockedUser, unblock: Unblock) {
     void action.run(async () => {
-      await blockList.unblock(unblocked.userId);
+      await unblock();
       onChange(users.filter((user) => user !== unblocked));
       focusOpener();
 
-      return `Unblocked ${unblocked.userId} ${scope}.`;
+      return `Unblocked ${unblocked.userId} ${scopeOf(unblocked)}.`;
     });
   }
 
@@ -114,34 +183,26 @@ function BlockedUsersEditor({
               <tr>
                 <th scope="col">Discord user ID</th>
                 <th scope="col">Reason</th>
+                {showsBlockers && <th scope="col">Blocked by</th>}
                 <th scope="col">Blocked</th>
                 <th scope="col">Action</th>
               </tr>
             </thead>
             <tbody>
               {users.map((user) => (
-                <tr key={`${user.level}-${user.userId}`}>
+                <tr key={`${user.level}-${user.blockedFrom}-${user.userId}`}>
                   <td class="data-table__number">{user.userId}</td>
                   <td class="blocked-users__reason">{user.reason}</td>
+                  {showsBlockers && <BlockerCell user={user} />}
                   <td class="data-table__number">
                     {formatTimestamp(user.blockedAt)}
                   </td>
-                  <td>
-                    {user.level === blockList.level ? (
-                      <Button
-                        variant="outline"
-                        disabled={pending}
-                        onClick={() => unblock(user)}
-                      >
-                        Unblock
-                        <span class="visually-hidden"> {user.userId}</span>
-                      </Button>
-                    ) : (
-                      <span class="blocked-users__badge">
-                        Blocked by Discoin admins
-                      </span>
-                    )}
-                  </td>
+                  <ActionCell
+                    user={user}
+                    unblock={unblockOf(blockList, user)}
+                    pending={pending}
+                    onUnblock={lift}
+                  />
                 </tr>
               ))}
             </tbody>

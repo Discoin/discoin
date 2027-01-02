@@ -4,6 +4,7 @@ import {
   choosePickerOption,
   expectPickerOptions,
   openPage,
+  openSection,
   picker,
   waitForData,
 } from "./support.js";
@@ -78,7 +79,9 @@ test("a botless currency gets its bot once, then reaches the bot's owner", async
 
   await page.getByRole("link", { name: "Bot owner" }).click();
   await waitForData(page);
+  await expect(page.getByRole("heading", { name: "API token" })).toBeVisible();
 
+  await openSection(page, "Currency config");
   await expectPickerOptions(page, "Currency", [
     "GEM Gems",
     "OAT Oats",
@@ -86,7 +89,7 @@ test("a botless currency gets its bot once, then reaches the bot's owner", async
   ]);
   await expect(picker(page, "Currency")).toContainText("Gems");
 
-  await expect(page.getByRole("heading", { name: "API token" })).toBeVisible();
+  await openSection(page, "Blacklist");
   await expect(
     page.getByRole("row", { name: /481920374650192837/ }),
   ).toBeVisible();
@@ -150,6 +153,7 @@ test("Add currency opens a dialog, and the new currency reaches its owner", asyn
   await page.getByRole("link", { name: "Bot owner" }).click();
   await waitForData(page);
   await choosePickerOption(page, "Bot", "Ticket bot");
+  await openSection(page, "Currency config");
 
   await expectPickerOptions(page, "Currency", ["SHL Shells", "TKT Tickets"]);
 });

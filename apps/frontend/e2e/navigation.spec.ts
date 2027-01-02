@@ -1,6 +1,11 @@
 import { expect, test } from "@playwright/test";
 
-import { openPage } from "./support.js";
+import {
+  boxOf,
+  DESKTOP_VIEWPORT,
+  openPage,
+  PHONE_VIEWPORT,
+} from "./support.js";
 
 test("the dashboard is the home page", async ({ page }) => {
   await page.goto("/");
@@ -80,6 +85,26 @@ test("the calculator converts from whichever side you type in", async ({
   await receive.fill("3,567.86");
   await expect(send).toHaveValue("1,000.00");
 });
+
+for (const viewport of [DESKTOP_VIEWPORT, PHONE_VIEWPORT]) {
+  test(`the swap button sits between the two amounts at ${viewport.width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await openPage(page, "/");
+    const send = await boxOf(page.getByLabel("You send", { exact: true }));
+    const swap = await boxOf(
+      page.getByRole("button", { name: "Swap currencies" }),
+    );
+    const receive = await boxOf(
+      page.getByLabel("They receive", { exact: true }),
+    );
+
+    expect(swap.y).toBeGreaterThan(send.y + send.height);
+    expect(receive.y).toBeGreaterThan(swap.y + swap.height);
+    expect(receive.x).toBe(send.x);
+  });
+}
 
 test("swapping currencies keeps each amount with its currency", async ({
   page,

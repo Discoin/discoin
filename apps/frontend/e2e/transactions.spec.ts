@@ -84,7 +84,7 @@ test("a trade opens from the reversal review, leaving the dialog behind and noth
   page,
 }) => {
   await page.setViewportSize(SHORT_VIEWPORT);
-  await openPage(page, "/owner");
+  await openPage(page, "/owner/blacklist");
   await openOwnerReversalReview(page);
 
   await transactionLink(reversalTable(page), PEBBLES_INTO_OATS).click();

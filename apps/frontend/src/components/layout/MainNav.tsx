@@ -6,6 +6,7 @@ import { useCurrentUser } from "../session/SessionProvider.jsx";
 interface NavLink {
   href: string;
   label: string;
+  hasSections?: boolean;
   shownTo: (user: CurrentUser | null) => boolean;
 }
 
@@ -19,10 +20,22 @@ const LINKS: NavLink[] = [
   {
     href: "/owner",
     label: "Bot owner",
+    hasSections: true,
     shownTo: (user) => user !== null && user.ownedBots.length > 0,
   },
-  { href: "/admin", label: "Admin", shownTo: (user) => user?.isAdmin === true },
+  {
+    href: "/admin",
+    label: "Admin",
+    hasSections: true,
+    shownTo: (user) => user?.isAdmin === true,
+  },
 ];
+
+function isCurrent(link: NavLink, path: string): boolean {
+  if (path === link.href) return true;
+
+  return link.hasSections === true && path.startsWith(`${link.href}/`);
+}
 
 interface MainNavProps {
   class: string;
@@ -39,7 +52,7 @@ export function MainNav({ class: className, children }: MainNavProps) {
         <a
           key={link.href}
           href={link.href}
-          aria-current={path === link.href ? "page" : undefined}
+          aria-current={isCurrent(link, path) ? "page" : undefined}
         >
           {link.label}
         </a>

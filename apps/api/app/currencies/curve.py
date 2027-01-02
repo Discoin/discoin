@@ -4,6 +4,7 @@ from decimal import ROUND_FLOOR, Decimal, localcontext
 
 WORTH_IN_DISCOIN = Decimal(100_000)
 CENT = Decimal("0.01")
+WHOLE = Decimal(1)
 EXACT_PRECISION = 60
 
 
@@ -26,6 +27,10 @@ class CurveSide:
 
 def floor2(amount: Decimal) -> Decimal:
     return amount.quantize(CENT, rounding=ROUND_FLOOR)
+
+
+def floor_whole(amount: Decimal) -> Decimal:
+    return amount.quantize(WHOLE, rounding=ROUND_FLOOR)
 
 
 def scaled_share(total: Decimal, part: Decimal, whole: Decimal) -> Decimal:

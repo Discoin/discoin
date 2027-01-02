@@ -38,7 +38,7 @@ from tests.webhooks.receiver import connect_webhook
 
 POLL_SECONDS = 0.02
 WAIT_LIMIT_SECONDS = 5
-ADMIN = User(id=ADMIN_ID, username=None, avatar_hash=None, is_admin=True)
+ADMIN = User(id=ADMIN_ID, username=None, avatar_hash=None, is_admin=True, viewed_by=None)
 
 CurrencyRetirement = Callable[[psycopg.Connection, UUID, datetime], None]
 BotRevocation = Callable[[psycopg.Connection, UUID], None]
@@ -324,7 +324,7 @@ def test_a_resend_waits_for_a_refund_in_progress_and_is_refused(
     connect_webhook(connection, oats)
     pending = create_transaction(connection, USER_ID, gems, oats, Decimal(1000), NOW)["id"]
     connection.execute("DELETE FROM webhook_deliveries")
-    owner = User(id=OWNER_ID, username=None, avatar_hash=None, is_admin=False)
+    owner = User(id=OWNER_ID, username=None, avatar_hash=None, is_admin=False, viewed_by=None)
 
     with (
         ThreadPoolExecutor(max_workers=1) as pool,

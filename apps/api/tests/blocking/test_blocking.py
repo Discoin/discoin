@@ -13,6 +13,7 @@ from tests.factories import (
     NOW,
     OWNER_ID,
     USER_ID,
+    bot_name,
     bot_of,
     create_botless_currency,
     create_currency,
@@ -100,7 +101,11 @@ def test_owner_block_lists_with_admin_blocks_read_only(
         "reason": "Duping coins",
         "blockedAt": "2026-11-13T12:00:00Z",
         "level": "bot",
+        "botId": str(market.oat_bot),
+        "blockedFrom": bot_name(connection, market.oat_bot),
+        "blockedBy": "user 0002",
     }
+    assert [row["blockedBy"] for row in listed] == [None, None]
     assert [(row["userId"], row["level"]) for row in listed] == [
         (USER_ID, "bot"),
         ("700000000000000007", "global"),
@@ -366,7 +371,7 @@ def test_admin_unblocks_everywhere(client: TestClient, connection: psycopg.Conne
     assert client.get("/admin/blocks").json() == []
 
 
-def test_admin_block_list_shows_only_global_blocks(
+def test_admin_block_list_shows_owner_blocks_with_their_bot(
     client: TestClient, connection: psycopg.Connection, market: Market
 ) -> None:
     botless = create_botless_currency(connection, "TIN", 1_000_000)
@@ -393,7 +398,48 @@ def test_admin_block_list_shows_only_global_blocks(
 
     listed = client.get("/admin/blocks").json()
 
-    assert listed == [{"userId": USER_ID, "reason": "Scam", "blockedAt": "2026-11-13T12:00:00Z", "level": "global"}]
+    assert [(row["userId"], row["level"], row["blockedFrom"], row["blockedBy"]) for row in listed] == [
+        (CURRENCY_BLOCKED_ID, "bot", "TIN coin", OWNER_ID),
+        (OTHER_BOT_BLOCKED_ID, "bot", bot_name(connection, market.oat_bot), OWNER_ID),
+        (USER_ID, "global", None, ADMIN_ID),
+    ]
+
+
+def test_an_admin_lifts_an_owner_block_and_it_is_logged(
+    client: TestClient, connection: psycopg.Connection, market: Market
+) -> None:
+    as_owner(client, connection)
+    client.post(market.blocks, json=block_body())
+    as_admin(client, connection)
+
+    lifted = client.delete(f"/admin/bots/{market.oat_bot}/blocks/{USER_ID}").status_code
+    again = client.delete(f"/admin/bots/{market.oat_bot}/blocks/{USER_ID}").status_code
+    [entry] = client.get("/admin/log").json()
+
+    assert (lifted, again, client.get("/admin/blocks").json()) == (204, 404, [])
+    assert (entry["action"], entry["botName"], entry["details"]) == (
+        "Unblocked a user from the bot",
+        bot_name(connection, market.oat_bot),
+        {"userId": USER_ID},
+    )
+
+
+def test_admin_list_leaves_out_lifted_blocks_and_removed_bots(
+    client: TestClient, connection: psycopg.Connection, market: Market
+) -> None:
+    gem_bot = bot_of(connection, market.gems)
+    connection.execute(
+        """
+        INSERT INTO blocks (user_id, bot_id, reason, blocked_by, blocked_at, unblocked_by, unblocked_at)
+        VALUES (%(user)s, %(lifted)s, 'x', %(owner)s, %(now)s, %(owner)s, %(now)s),
+            (%(user)s, %(removed)s, 'x', %(owner)s, %(now)s, NULL, NULL)
+        """,
+        {"user": USER_ID, "lifted": market.oat_bot, "removed": gem_bot, "owner": OWNER_ID, "now": NOW},
+    )
+    connection.execute("UPDATE bots SET removed_at = %s WHERE id = %s", (NOW, gem_bot))
+    as_admin(client, connection)
+
+    assert client.get("/admin/blocks").json() == []
 
 
 def test_admin_preview_lists_reversals_everywhere_without_saving(

@@ -1,3 +1,5 @@
+import type { ComponentType } from "preact";
+import { useLocation } from "preact-iso";
 import { useRef, useState } from "preact/hooks";
 import { api } from "../../api/client.js";
 import type { AdminBot, AdminCurrency } from "../../api/types.js";
@@ -8,6 +10,10 @@ import { CurrencyTag } from "../../components/currency/CurrencyTag.jsx";
 import { Dialog } from "../../components/shared/Dialog.jsx";
 import { EmptyState } from "../../components/shared/EmptyState.jsx";
 import { Loadable } from "../../components/shared/Loadable.jsx";
+import {
+  SectionNav,
+  sectionTitle,
+} from "../../components/layout/SectionNav.jsx";
 import { PageIntro } from "../../components/layout/PageIntro.jsx";
 import { Panel } from "../../components/layout/Panel.jsx";
 import { TableFrame } from "../../components/shared/TableFrame.jsx";
@@ -19,8 +25,10 @@ import { Admins } from "./Admins.jsx";
 import { Bots } from "./Bots.jsx";
 import { AddCurrencyForm } from "./CurrencyForms.jsx";
 import { EditCurrencyForm } from "./EditCurrencyForm.jsx";
+import { Logs } from "./Logs.jsx";
 import { RemovalDialog } from "./RemovalDialog.jsx";
 import { EditButton, RemoveButton } from "./RowButtons.jsx";
+import { ADMIN_SECTIONS, ADMINS, BLACKLIST, BOTS, LOGS } from "./sections.js";
 import { useFocusAfterClose } from "./useFocusAfterClose.js";
 import "../../components/shared/DataTable.scss";
 import "./style.scss";
@@ -212,7 +220,7 @@ function CurrencyEditor({ data, onChange }: CurrencyEditorProps) {
 }
 
 export function Admin() {
-  usePageTitle("Admin");
+  usePageTitle(sectionTitle("Admin", ADMIN_SECTIONS, useLocation().path));
 
   return (
     <div class="page">
@@ -225,7 +233,7 @@ export function Admin() {
   );
 }
 
-function AdminWorkspace() {
+function BotsAndCurrencies() {
   const request = useRequest(loadAdminData, []);
 
   async function refresh() {
@@ -233,35 +241,73 @@ function AdminWorkspace() {
   }
 
   return (
+    <Loadable
+      state={request.state}
+      label="currencies and bots"
+      onRetry={request.reload}
+    >
+      {(data) => (
+        <>
+          <Panel id="bots" title="Bots">
+            <Bots bots={data.bots} onChange={refresh} />
+          </Panel>
+          <CurrencyEditor data={data} onChange={refresh} />
+        </>
+      )}
+    </Loadable>
+  );
+}
+
+function Blacklist() {
+  return (
+    <Panel
+      id="blocked"
+      title="Blocked users"
+      description="Users you block here can't trade in any currency, and their Pending transactions are cancelled. Blocks by bot owners are listed too. They only count for their bot."
+    >
+      <BlockedUsers blockList={api.globalBlocks} scope="everywhere" />
+    </Panel>
+  );
+}
+
+function LogsPanel() {
+  return (
+    <Panel
+      id="logs"
+      title="Logs"
+      description="The latest 100 changes by admins, on this page and while they view as a bot owner."
+    >
+      <Logs />
+    </Panel>
+  );
+}
+
+function AdminsPanel() {
+  return (
+    <Panel
+      id="admins"
+      title="Admins"
+      description="Admins can see and change everything on this page."
+    >
+      <Admins />
+    </Panel>
+  );
+}
+
+const SECTION_CONTENT: Record<string, ComponentType> = {
+  [BOTS.path]: BotsAndCurrencies,
+  [BLACKLIST.path]: Blacklist,
+  [LOGS.path]: LogsPanel,
+  [ADMINS.path]: AdminsPanel,
+};
+
+function AdminWorkspace() {
+  const Content = SECTION_CONTENT[useLocation().path];
+
+  return (
     <>
-      <Loadable
-        state={request.state}
-        label="currencies and bots"
-        onRetry={request.reload}
-      >
-        {(data) => (
-          <>
-            <Panel id="bots" title="Bots">
-              <Bots bots={data.bots} onChange={refresh} />
-            </Panel>
-            <CurrencyEditor data={data} onChange={refresh} />
-          </>
-        )}
-      </Loadable>
-      <Panel
-        id="blocked"
-        title="Blocked everywhere"
-        description="Blocked users can't trade in any currency. Blocking cancels their Pending transactions."
-      >
-        <BlockedUsers blockList={api.globalBlocks} scope="everywhere" />
-      </Panel>
-      <Panel
-        id="admins"
-        title="Admins"
-        description="Admins can see and change everything on this page."
-      >
-        <Admins />
-      </Panel>
+      <SectionNav label="Admin sections" sections={ADMIN_SECTIONS} />
+      <Content />
     </>
   );
 }

@@ -24,6 +24,7 @@ class Me(CamelModel):
     avatar_url: str
     default_avatar_url: str
     is_admin: bool
+    viewed_by_admin: bool
     owned_bots: list[OwnedBot]
 
 
@@ -47,6 +48,7 @@ def get_me(user: LoggedInUser, db: Database) -> Me:
         avatar_url=avatar_url(user.id, user.avatar_hash),
         default_avatar_url=default_avatar_url(user.id),
         is_admin=user.is_admin,
+        viewed_by_admin=user.viewed_by is not None,
         owned_bots=[OwnedBot.model_validate(row) for row in rows],
     )
 

@@ -8,7 +8,7 @@ from psycopg.rows import DictRow
 
 from app.core.errors import ApiError
 from app.core.validation import checked_amount
-from app.currencies.curve import CurveSide, payout
+from app.currencies.curve import CurveSide, floor_whole, payout
 
 
 @dataclass(frozen=True)
@@ -18,12 +18,14 @@ class ExchangeSide:
     active: bool
     removed: bool
     paused: bool
+    whole_payouts: bool
     curve: CurveSide
 
 
 EXCHANGE_SIDE_COLUMNS = """
     id, abbreviation, active, removed_at IS NOT NULL AS removed, reserve, worth,
-    EXISTS (SELECT 1 FROM bots WHERE bots.id = currencies.bot_id AND bots.exchanges_paused) AS paused
+    EXISTS (SELECT 1 FROM bots WHERE bots.id = currencies.bot_id AND bots.exchanges_paused) AS paused,
+    EXISTS (SELECT 1 FROM bots WHERE bots.id = currencies.bot_id AND bots.whole_payouts) AS whole_payouts
 """
 EXCHANGE_SIDES_QUERY = f"SELECT {EXCHANGE_SIDE_COLUMNS} FROM currencies WHERE id = ANY(%s) ORDER BY id"
 
@@ -57,6 +59,7 @@ def to_exchange_side(row: dict[str, Any]) -> ExchangeSide:
         active=row["active"],
         removed=row["removed"],
         paused=row["paused"],
+        whole_payouts=row["whole_payouts"],
         curve=CurveSide(reserve=row["reserve"], worth=row["worth"]),
     )
 
@@ -75,6 +78,10 @@ def checked_payout(amount: Decimal, source: ExchangeSide, target: ExchangeSide) 
         require_tradeable(side, field)
 
     result = payout(amount, source.curve, target.curve)
+
+    if target.whole_payouts:
+        result = floor_whole(result)
+
     if result == 0:
         raise ApiError(400, "This amount is too small to convert. Send more.", "amount")
 

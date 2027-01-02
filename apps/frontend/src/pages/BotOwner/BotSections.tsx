@@ -1,27 +1,17 @@
-import { useMemo } from "preact/hooks";
 import { api } from "../../api/client.js";
 import type { BotWithCurrencies } from "../../api/types.js";
-import { BlockedUsers } from "../../components/blocking/BlockedUsers.jsx";
 import { Panel } from "../../components/layout/Panel.jsx";
 import { Loadable } from "../../components/shared/Loadable.jsx";
 import { useRequest } from "../../lib/useRequest.js";
 import { ApiToken } from "./ApiToken.jsx";
+import { ExchangeCommandForm } from "./ExchangeCommandForm.jsx";
 import { ExchangesSwitch } from "./ExchangesSwitch.jsx";
-import { PendingWebhooks } from "./PendingWebhooks.jsx";
 import { TestToken } from "./TestToken.jsx";
-import { TestTransactions } from "./TestTransactions.jsx";
 import { WebhookForm } from "./WebhookForm.jsx";
+import { WholePayoutsSwitch } from "./WholePayoutsSwitch.jsx";
 
 export function BotSections({ bot }: { bot: BotWithCurrencies }) {
   const settings = useRequest(() => api.getBotSettings(bot.id), [bot.id]);
-  const currencyStatesInPending = bot.currencies
-    .map(({ abbreviation, active }) => `${abbreviation}:${active}`)
-    .join(" ");
-  const pending = useRequest(
-    () => api.listPendingTransactions(bot.id),
-    [bot.id, currencyStatesInPending],
-  );
-  const blockList = useMemo(() => api.botBlocks(bot.id), [bot.id]);
 
   return (
     <>
@@ -40,6 +30,44 @@ export function BotSections({ bot }: { bot: BotWithCurrencies }) {
             <ExchangesSwitch
               botId={bot.id}
               initiallyPaused={loaded.exchangesPaused}
+            />
+          )}
+        </Loadable>
+      </Panel>
+      <Panel
+        id="whole-amounts"
+        level={3}
+        title="Whole amounts"
+        description="When on, Discoin rounds every payout into this bot's currencies down. Your bot needs no change."
+      >
+        <Loadable
+          state={settings.state}
+          label="the whole amounts setting"
+          onRetry={settings.reload}
+        >
+          {(loaded) => (
+            <WholePayoutsSwitch
+              botId={bot.id}
+              initiallyWhole={loaded.wholePayouts}
+            />
+          )}
+        </Loadable>
+      </Panel>
+      <Panel
+        id="exchange-command"
+        level={3}
+        title="Exchange command"
+        description="What users type in Discord to exchange with this bot. The user guide lists it for everyone."
+      >
+        <Loadable
+          state={settings.state}
+          label="the exchange command"
+          onRetry={settings.reload}
+        >
+          {(loaded) => (
+            <ExchangeCommandForm
+              botId={bot.id}
+              initialCommand={loaded.exchangeCommand}
             />
           )}
         </Loadable>
@@ -97,29 +125,6 @@ export function BotSections({ bot }: { bot: BotWithCurrencies }) {
             />
           )}
         </Loadable>
-      </Panel>
-      <TestTransactions botId={bot.id} />
-      <Panel
-        id="pending"
-        level={3}
-        title="Pending transactions"
-        description="Transactions into any of this bot's currencies that the bot hasn't marked Completed or Refunded yet. After 24 hours they are cancelled."
-      >
-        <Loadable
-          state={pending.state}
-          label="pending transactions"
-          onRetry={pending.reload}
-        >
-          {(transactions) => <PendingWebhooks pending={transactions} />}
-        </Loadable>
-      </Panel>
-      <Panel
-        id="blocked"
-        level={3}
-        title="Blocked users"
-        description={`Blocked users can't trade into or out of any currency ${bot.name} runs. Blocking cancels their Pending transactions with those currencies.`}
-      >
-        <BlockedUsers blockList={blockList} scope={`from ${bot.name}`} />
       </Panel>
     </>
   );

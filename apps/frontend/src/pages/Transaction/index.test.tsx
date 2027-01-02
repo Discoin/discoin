@@ -41,6 +41,7 @@ const USER: CurrentUser = {
   avatarUrl: "https://cdn.discordapp.com/embed/avatars/1.png",
   defaultAvatarUrl: "https://cdn.discordapp.com/embed/avatars/1.png",
   isAdmin: true,
+  viewedByAdmin: false,
   ownedBots: [],
 };
 

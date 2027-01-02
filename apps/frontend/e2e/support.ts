@@ -192,6 +192,21 @@ export function accountButton(page: Page): Locator {
   return page.getByRole("button", { name: "Account: coinkeeper" });
 }
 
+export async function openSection(page: Page, name: string): Promise<void> {
+  await page
+    .getByRole("navigation", { name: /sections$/ })
+    .getByRole("link", { name, exact: true })
+    .click();
+  await waitForData(page);
+}
+
+export async function viewAsRockBotOwner(page: Page): Promise<void> {
+  await openPage(page, "/admin");
+  await page.getByRole("button", { name: "View as owner of Rock bot" }).click();
+  await expect(page).toHaveURL(/\/owner$/);
+  await waitForData(page);
+}
+
 export function pageSidewaysOverflow(page: Page): Promise<number> {
   return page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,

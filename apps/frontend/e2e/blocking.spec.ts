@@ -4,8 +4,8 @@ import { openPage, sidewaysOverflow } from "./support.js";
 
 const NEW_BLOCK_ID = "700000000000000001";
 const BLOCK_PAGES = [
-  { path: "/owner", title: "Block a user from Harvest bot" },
-  { path: "/admin", title: "Block a user everywhere" },
+  { path: "/owner/blacklist", title: "Block a user from Harvest bot" },
+  { path: "/admin/blacklist", title: "Block a user everywhere" },
 ];
 
 function blockedRow(page: Page, userId: string) {
@@ -70,7 +70,7 @@ test("on a phone the blocked users table scrolls inside its frame by keyboard", 
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 900 });
-  await openPage(page, "/admin");
+  await openPage(page, "/admin/blacklist");
   const frame = blockedFrame(page);
 
   expect(await sidewaysOverflow(frame)).toBeGreaterThan(0);

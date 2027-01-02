@@ -32,7 +32,7 @@ async function showWebhookToast(page: Page) {
 }
 
 test("an error stays inline and never shows a toast", async ({ page }) => {
-  await openPage(page, "/owner");
+  await openPage(page, "/owner/blacklist");
   await page.getByRole("button", { name: "Block a user" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Block user" }).click();

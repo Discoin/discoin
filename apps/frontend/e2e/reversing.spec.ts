@@ -35,7 +35,7 @@ async function reversedOnDashboard(page: Page) {
 test("the reversal options only show once the checkbox is on", async ({
   page,
 }) => {
-  await openPage(page, "/owner");
+  await openPage(page, "/owner/blacklist");
   await page.getByRole("button", { name: "Block a user" }).click();
   const dialog = page.getByRole("dialog");
   const windows = dialog.getByRole("group", {
@@ -54,7 +54,7 @@ test("the reversal options only show once the checkbox is on", async ({
 test("an admin reviews the last 24 hours, then confirms the reversal", async ({
   page,
 }) => {
-  await openPage(page, "/admin");
+  await openPage(page, "/admin/blacklist");
   const dialog = await startReversal(page);
   await expect(dialog.getByRole("group", { name: "Direction" })).toHaveCount(0);
   await reviewReversal(dialog);
@@ -80,7 +80,7 @@ test("an admin reviews the last 24 hours, then confirms the reversal", async ({
 test("an admin reversal over all time includes older trades", async ({
   page,
 }) => {
-  await openPage(page, "/admin");
+  await openPage(page, "/admin/blacklist");
   const dialog = await startReversal(page);
   await dialog.getByLabel("All time").check();
   await reviewReversal(dialog);
@@ -94,7 +94,7 @@ test("an admin reversal over all time includes older trades", async ({
 test("an owner must pick a direction, then reverses incoming trades", async ({
   page,
 }) => {
-  await openPage(page, "/owner");
+  await openPage(page, "/owner/blacklist");
   const dialog = await startReversal(page);
   await dialog.getByLabel("All time").check();
   await dialog.getByRole("button", { name: "Review reversal" }).click();
@@ -121,7 +121,7 @@ test("an owner must pick a direction, then reverses incoming trades", async ({
 });
 
 test("Back returns from the review to the filled form", async ({ page }) => {
-  await openPage(page, "/admin");
+  await openPage(page, "/admin/blacklist");
   const dialog = await startReversal(page);
   await reviewReversal(dialog);
   await dialog.getByRole("button", { name: "Back" }).click();
@@ -135,7 +135,7 @@ test("Back returns from the review to the filled form", async ({ page }) => {
 test("with the checkbox off, Block user blocks without a review", async ({
   page,
 }) => {
-  await openPage(page, "/admin");
+  await openPage(page, "/admin/blacklist");
   await page.getByRole("button", { name: "Block a user" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Discord user ID").fill(TRADER_ID);

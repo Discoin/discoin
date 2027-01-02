@@ -22,6 +22,7 @@ class User:
     username: str | None
     avatar_hash: str | None
     is_admin: bool
+    viewed_by: str | None
 
 
 def hash_secret(secret: str) -> str:
@@ -49,21 +50,6 @@ def end_session(db: Connection[DictRow], token: str) -> None:
     db.execute("DELETE FROM sessions WHERE token_hash = %s", (hash_secret(token),))
 
 
-def logged_in_user(
-    db: Database,
-    now: Now,
-    session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
-) -> User:
-    if session is None:
-        raise ApiError(401, "Log in with Discord first.")
-
-    user = session_user(db, session, now)
-    if user is None:
-        raise ApiError(401, "Your login has expired. Log in with Discord again.")
-
-    return user
-
-
 def viewing_user(
     db: Database,
     now: Now,
@@ -75,19 +61,58 @@ def viewing_user(
     return session_user(db, session, now)
 
 
+ViewingUser = Annotated[User | None, Depends(viewing_user)]
+
+
+def logged_in_user(
+    user: ViewingUser, session: Annotated[str | None, Cookie(alias=SESSION_COOKIE, include_in_schema=False)] = None
+) -> User:
+    if session is None:
+        raise ApiError(401, "Log in with Discord first.")
+
+    if user is None:
+        raise ApiError(401, "Your login has expired. Log in with Discord again.")
+
+    return user
+
+
 def session_user(db: Connection[DictRow], session: str, now: datetime) -> User | None:
     row = db.execute(
         """
-        SELECT users.id, users.username, users.avatar_hash, users.is_admin FROM sessions
-        JOIN users ON users.id = sessions.user_id
-        WHERE sessions.token_hash = %s AND sessions.expires_at > %s
+        SELECT
+            u.id, u.username, u.avatar_hash, u.is_admin,
+            CASE WHEN u.is_admin THEN s.viewing_as END AS viewing_as,
+            o.username AS owner_username, o.avatar_hash AS owner_avatar_hash
+        FROM sessions s
+        JOIN users u ON u.id = s.user_id
+        LEFT JOIN users o ON o.id = s.viewing_as
+        WHERE s.token_hash = %s AND s.expires_at > %s
         """,
         (hash_secret(session), now),
     ).fetchone()
     if row is None:
         return None
 
-    return User(id=row["id"], username=row["username"], avatar_hash=row["avatar_hash"], is_admin=row["is_admin"])
+    if row["viewing_as"] is not None:
+        return viewed_owner(row)
+
+    return User(
+        id=row["id"],
+        username=row["username"],
+        avatar_hash=row["avatar_hash"],
+        is_admin=row["is_admin"],
+        viewed_by=None,
+    )
+
+
+def viewed_owner(row: DictRow) -> User:
+    return User(
+        id=row["viewing_as"],
+        username=row["owner_username"],
+        avatar_hash=row["owner_avatar_hash"],
+        is_admin=False,
+        viewed_by=row["id"],
+    )
 
 
 def admin_user(user: Annotated[User, Depends(logged_in_user)]) -> User:
@@ -98,5 +123,4 @@ def admin_user(user: Annotated[User, Depends(logged_in_user)]) -> User:
 
 
 LoggedInUser = Annotated[User, Depends(logged_in_user)]
-ViewingUser = Annotated[User | None, Depends(viewing_user)]
 AdminUser = Annotated[User, Depends(admin_user)]

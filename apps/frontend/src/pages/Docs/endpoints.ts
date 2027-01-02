@@ -3,7 +3,7 @@ export const API_URL = "https://discoin.dev/api";
 const OATS_ID = "0198a1c2-7f3e-7b10-9a4d-3c5e8f1b2a60";
 const TICKETS_ID = "0198a1c2-7f3e-7c22-8b5e-4d6f9a2c3b71";
 const TRANSACTION_ID = "019a7c3e-5b21-7a4f-9c3d-2e81f0a9b6d4";
-const USER_ID = "412358906715234305";
+const USER_ID = "123456789012345678";
 
 type HttpMethod = "GET" | "POST" | "PATCH" | "PUT";
 

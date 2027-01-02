@@ -12,7 +12,11 @@ interface ResourceLink {
   href: string;
 }
 
-const RESOURCE_LINKS: ResourceLink[] = [{ label: "API Docs", href: "/docs" }];
+const RESOURCE_LINKS: ResourceLink[] = [
+  { label: "User Guide", href: "/guide" },
+  { label: "Developer Guide", href: "/developers" },
+  { label: "API Docs", href: "/docs" },
+];
 
 export function ResourcesLabel() {
   return (

@@ -2,6 +2,7 @@ import { createApi } from "virtual:api-implementation";
 import type {
   AdminBot,
   AdminCurrency,
+  AdminLogEntry,
   AdminUser,
   BlockedUser,
   BlockLevel,
@@ -16,6 +17,7 @@ import type {
   CurrencySettings,
   CurrentUser,
   HistoryDays,
+  ListedBot,
   NewCurrency,
   PendingTransaction,
   RemovalPreview,
@@ -43,6 +45,7 @@ export interface BlockListApi {
     reverse: ReverseRequest,
   ): Promise<Transaction[]>;
   unblock(userId: string): Promise<void>;
+  unblockFromBot?(botId: string, userId: string): Promise<void>;
 }
 
 export interface DiscoinApi {
@@ -60,6 +63,7 @@ export interface DiscoinApi {
     toCurrencyId: string,
     amount: number,
   ): Promise<number>;
+  listBots(): Promise<ListedBot[]>;
 
   getMe(): Promise<CurrentUser | null>;
   logout(): Promise<void>;
@@ -85,6 +89,10 @@ export interface DiscoinApi {
   removeWebhookUrl(botId: string): Promise<void>;
   pauseExchanges(botId: string): Promise<void>;
   resumeExchanges(botId: string): Promise<void>;
+  requireWholePayouts(botId: string): Promise<void>;
+  allowDecimalPayouts(botId: string): Promise<void>;
+  setExchangeCommand(botId: string, command: string): Promise<void>;
+  removeExchangeCommand(botId: string): Promise<void>;
   startWebhookTest(botId: string): Promise<StartedWebhookTest>;
   getWebhookTest(botId: string, testId: string): Promise<WebhookTestProgress>;
   setDailyCap(currencyId: string, cap: number): Promise<void>;
@@ -112,6 +120,9 @@ export interface DiscoinApi {
   listAdmins(): Promise<AdminUser[]>;
   grantAdmin(userId: string): Promise<AdminUser>;
   removeAdmin(userId: string): Promise<void>;
+  viewAsOwner(ownerId: string): Promise<void>;
+  stopViewingAsOwner(): Promise<void>;
+  listAdminLog(): Promise<AdminLogEntry[]>;
 }
 
 export const LOGIN_PATH = "/api/auth/discord/login";

@@ -20,6 +20,7 @@ const ADMIN: CurrentUser = {
   avatarUrl: "https://cdn.discordapp.com/avatars/115269304705875969/abc.png",
   defaultAvatarUrl: "https://cdn.discordapp.com/embed/avatars/1.png",
   isAdmin: true,
+  viewedByAdmin: false,
   ownedBots: [{ id: "oat-bot", name: "Oat bot", currencyIds: ["oats"] }],
 };
 
@@ -155,7 +156,7 @@ test("the Main links in the drawer follow the user and mark the current page", a
   expect(nav.queryByRole("link", { name: "Admin" })).toBeNull();
 });
 
-test("Resources in the drawer starts collapsed and expands to API Docs before Log out", async () => {
+test("Resources in the drawer starts collapsed and expands to its links before Log out", async () => {
   const view = await openReadyDrawer();
   const resources = view.getByRole("button", { name: "Resources" });
 
@@ -166,8 +167,10 @@ test("Resources in the drawer starts collapsed and expands to API Docs before Lo
   expect(resources.getAttribute("aria-expanded")).toBe("true");
   expect(resources.getAttribute("aria-controls")).toBe(docs.closest("ul")?.id);
   expect(docs.getAttribute("href")).toBe("/docs");
-  expect(focusables().slice(-3)).toEqual([
+  expect(focusables().slice(-5)).toEqual([
     resources,
+    view.getByRole("link", { name: "User Guide" }),
+    view.getByRole("link", { name: "Developer Guide" }),
     docs,
     view.getByRole("button", { name: "Log out" }),
   ]);

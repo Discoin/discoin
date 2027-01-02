@@ -8,6 +8,8 @@ export interface Session {
   state: RequestState<CurrentUser | null>;
   reload: () => void;
   logout: () => Promise<void>;
+  viewAsOwner: (ownerId: string) => Promise<void>;
+  stopViewingAsOwner: () => Promise<void>;
 }
 
 const SessionContext = createContext<Session | null>(null);
@@ -22,6 +24,14 @@ export function SessionProvider({ children }: { children: ComponentChildren }) {
       logout: async () => {
         await api.logout();
         update(null);
+      },
+      viewAsOwner: async (ownerId) => {
+        await api.viewAsOwner(ownerId);
+        update(await api.getMe());
+      },
+      stopViewingAsOwner: async () => {
+        await api.stopViewingAsOwner();
+        update(await api.getMe());
       },
     }),
     [state, reload, update],

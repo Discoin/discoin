@@ -25,7 +25,7 @@ test("my transactions lists only the user's own trades", async ({ page }) => {
 });
 
 test("a taken abbreviation is shown on the field", async ({ page }) => {
-  await openPage(page, "/owner");
+  await openPage(page, "/owner/currency");
   await page.getByLabel("Abbreviation", { exact: true }).fill("PBL");
   await page.getByRole("button", { name: "Save changes" }).click();
 

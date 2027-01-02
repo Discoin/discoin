@@ -13,11 +13,13 @@ import {
   openNavDrawer,
   openOwnerReversalReview,
   openPage,
+  openSection,
   pageSidewaysOverflow,
   picker,
   sidewaysOverflow,
   startWithEveryCurrencyInactive,
   startWithFailingLogout,
+  viewAsRockBotOwner,
 } from "./support.js";
 
 const PAGES = [
@@ -43,7 +45,33 @@ const PAGES = [
     heading: "404: Not Found",
   },
   { path: "/owner", title: "Bot owner | Discoin", heading: "Bot owner" },
+  {
+    path: "/owner/currency",
+    title: "Currency config, Bot owner | Discoin",
+    heading: "Bot owner",
+  },
+  {
+    path: "/owner/transactions",
+    title: "Transactions, Bot owner | Discoin",
+    heading: "Bot owner",
+  },
+  {
+    path: "/owner/blacklist",
+    title: "Blacklist, Bot owner | Discoin",
+    heading: "Bot owner",
+  },
   { path: "/admin", title: "Admin | Discoin", heading: "Admin" },
+  {
+    path: "/admin/blacklist",
+    title: "Blacklist, Admin | Discoin",
+    heading: "Admin",
+  },
+  { path: "/admin/logs", title: "Logs, Admin | Discoin", heading: "Admin" },
+  {
+    path: "/admin/admins",
+    title: "Admins, Admin | Discoin",
+    heading: "Admin",
+  },
   {
     path: "/currency/OAT",
     title: "Oats (OAT) | Discoin",
@@ -53,6 +81,12 @@ const PAGES = [
     path: "/privacy",
     title: "Privacy and cookies | Discoin",
     heading: "Privacy and cookies",
+  },
+  { path: "/guide", title: "User guide | Discoin", heading: "User guide" },
+  {
+    path: "/developers",
+    title: "Developer guide | Discoin",
+    heading: "Developer guide",
   },
   { path: "/docs", title: "API docs | Discoin", heading: "API docs" },
   {
@@ -101,6 +135,36 @@ test("/ with no active currencies meets WCAG 2.2 AA in both themes", async ({
   await expectWcagComplianceInBothThemes(page);
 });
 
+test("/owner seen by an admin as the owner meets WCAG 2.2 AA in both themes", async ({
+  page,
+}) => {
+  await viewAsRockBotOwner(page);
+
+  await expectWcagComplianceInBothThemes(page);
+});
+
+test("the log with entries meets WCAG 2.2 AA in both themes", async ({
+  page,
+}) => {
+  await viewAsRockBotOwner(page);
+  await page.getByRole("button", { name: "Stop viewing" }).click();
+  await openSection(page, "Logs");
+  await expect(
+    page.getByRole("table", { name: "Changes by admins" }),
+  ).toBeVisible();
+
+  await expectWcagComplianceInBothThemes(page);
+});
+
+test("/owner seen by an admin as the owner reflows at 320px without sideways scrolling", async ({
+  page,
+}) => {
+  await viewAsRockBotOwner(page);
+  await page.setViewportSize(NARROW_PHONE_VIEWPORT);
+
+  expect(await pageSidewaysOverflow(page)).toBeLessThanOrEqual(0);
+});
+
 test("the first Tab reaches the skip link, which moves focus to the content", async ({
   page,
 }) => {
@@ -128,7 +192,7 @@ for (const { path } of PAGES) {
 test("confirming in place keeps keyboard focus in the right spot", async ({
   page,
 }) => {
-  await openPage(page, "/admin");
+  await openPage(page, "/admin/admins");
   const remove = page.getByRole("button", { name: "Remove ledgerbird" });
 
   await remove.focus();
@@ -140,7 +204,7 @@ test("confirming in place keeps keyboard focus in the right spot", async ({
 });
 
 test("removing a row moves focus to the button above it", async ({ page }) => {
-  await openPage(page, "/owner");
+  await openPage(page, "/owner/blacklist");
   const unblock = page.getByRole("button", { name: /^Unblock/ });
   await unblock.focus();
   await page.keyboard.press("Enter");
@@ -162,12 +226,15 @@ async function openSwitchConfirmation(page: Page) {
   await choosePickerOption(page, "Bot", "Ticket bot");
 }
 
-const PICKER_LABELS = ["Bot", "Currency"];
-for (const label of PICKER_LABELS) {
-  test(`the open ${label} picker on /owner meets WCAG 2.2 AA in both themes`, async ({
+const PICKERS = [
+  { label: "Bot", path: "/owner" },
+  { label: "Currency", path: "/owner/currency" },
+];
+for (const { label, path } of PICKERS) {
+  test(`the open ${label} picker on ${path} meets WCAG 2.2 AA in both themes`, async ({
     page,
   }) => {
-    await openPage(page, "/owner");
+    await openPage(page, path);
     await picker(page, label).focus();
     await page.keyboard.press("ArrowDown");
 
@@ -242,16 +309,16 @@ const DIALOG_STEPS = [
       await page.getByRole("dialog").getByText("PBL (Pebbles)").waitFor();
     },
   },
-  { name: "admin block form", path: "/admin", open: openBlockDialog },
-  { name: "owner block form", path: "/owner", open: openBlockDialog },
+  { name: "admin block form", path: "/admin/blacklist", open: openBlockDialog },
+  { name: "owner block form", path: "/owner/blacklist", open: openBlockDialog },
   {
     name: "admin reversal review",
-    path: "/admin",
+    path: "/admin/blacklist",
     open: openAdminReversalReview,
   },
   {
     name: "owner reversal review",
-    path: "/owner",
+    path: "/owner/blacklist",
     open: openOwnerReversalReview,
   },
   {

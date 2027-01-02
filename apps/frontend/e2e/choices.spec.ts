@@ -9,7 +9,7 @@ function labelOf(input: Locator) {
 test("checkboxes, radios and their labels show the pointer cursor", async ({
   page,
 }) => {
-  await openPage(page, "/owner");
+  await openPage(page, "/owner/blacklist");
   const dialog = await startReversal(page);
   const checkbox = dialog.getByLabel(
     "Also reverse their completed transactions",
@@ -24,7 +24,7 @@ test("checkboxes, radios and their labels show the pointer cursor", async ({
 test("a disabled checkbox and its label show the not-allowed cursor", async ({
   page,
 }) => {
-  await openPage(page, "/owner");
+  await openPage(page, "/owner/blacklist");
   const dialog = await startReversal(page);
   const checkbox = dialog.getByLabel(
     "Also reverse their completed transactions",
@@ -41,7 +41,7 @@ test("a disabled checkbox and its label show the not-allowed cursor", async ({
 test("checking a box and picking a radio still works from the keyboard", async ({
   page,
 }) => {
-  await openPage(page, "/owner");
+  await openPage(page, "/owner/blacklist");
   await page.getByRole("button", { name: "Block a user" }).click();
   const dialog = page.getByRole("dialog");
   const checkbox = dialog.getByLabel(

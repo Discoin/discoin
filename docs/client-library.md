@@ -572,7 +572,7 @@ Write these tests against a local server for HTTP and WebSocket, inside the test
 Base data for the tests:
 
 ```json
-{"id": "019a7c3e-5b21-7a4f-9c3d-2e81f0a9b6d4", "fromCurrencyId": "0198a1c2-7f3e-7b10-9a4d-3c5e8f1b2a60", "toCurrencyId": "0198a1c2-7f3e-7c22-8b5e-4d6f9a2c3b71", "amount": 250.0, "payout": 23.5, "status": "Pending", "submittedAt": "2026-11-20T14:02:11Z", "handledAt": null, "fromCurrency": {"abbreviation": "OAT", "name": "Oats", "removed": false}, "toCurrency": {"abbreviation": "TKT", "name": "Tickets", "removed": false}, "userId": "412358906715234305"}
+{"id": "019a7c3e-5b21-7a4f-9c3d-2e81f0a9b6d4", "fromCurrencyId": "0198a1c2-7f3e-7b10-9a4d-3c5e8f1b2a60", "toCurrencyId": "0198a1c2-7f3e-7c22-8b5e-4d6f9a2c3b71", "amount": 250.0, "payout": 23.5, "status": "Pending", "submittedAt": "2026-11-20T14:02:11Z", "handledAt": null, "fromCurrency": {"abbreviation": "OAT", "name": "Oats", "removed": false}, "toCurrency": {"abbreviation": "TKT", "name": "Tickets", "removed": false}, "userId": "123456789012345678"}
 ```
 
 ```json
@@ -580,7 +580,7 @@ Base data for the tests:
 ```
 
 ```json
-{"events": [{"id": 41, "attempt": 1, "event": "transaction.created", "test": false, "transaction": {"id": "019a7c3e-5b21-7a4f-9c3d-2e81f0a9b6d4", "userId": "412358906715234305", "fromCurrencyId": "0198a1c2-7f3e-7b10-9a4d-3c5e8f1b2a60", "toCurrencyId": "0198a1c2-7f3e-7c22-8b5e-4d6f9a2c3b71", "amount": 250.0, "payout": 23.5, "status": "Pending", "submittedAt": "2026-11-20T14:02:11.507000Z", "handledAt": null}}]}
+{"events": [{"id": 41, "attempt": 1, "event": "transaction.created", "test": false, "transaction": {"id": "019a7c3e-5b21-7a4f-9c3d-2e81f0a9b6d4", "userId": "123456789012345678", "fromCurrencyId": "0198a1c2-7f3e-7b10-9a4d-3c5e8f1b2a60", "toCurrencyId": "0198a1c2-7f3e-7c22-8b5e-4d6f9a2c3b71", "amount": 250.0, "payout": 23.5, "status": "Pending", "submittedAt": "2026-11-20T14:02:11.507000Z", "handledAt": null}}]}
 ```
 
 In the undone list, the base transaction also has `"action": "GiveBack"`.

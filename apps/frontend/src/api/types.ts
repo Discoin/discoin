@@ -106,6 +106,16 @@ export interface BotSettings {
   hasWebhookSecret: boolean;
   webhookUrl: string | null;
   exchangesPaused: boolean;
+  wholePayouts: boolean;
+  exchangeCommand: string | null;
+}
+
+export interface ListedBot {
+  id: string;
+  name: string;
+  exchangeCommand: string | null;
+  wholePayouts: boolean;
+  currencies: CurrencyDetails[];
 }
 
 export type SettledTestStatus = "Completed" | "Refunded" | "Cancelled";
@@ -164,6 +174,17 @@ export interface AdminBot extends BotDetails {
 
 export type BotChanges = Partial<BotDetails>;
 
+export interface AdminLogEntry {
+  id: number;
+  loggedAt: string;
+  adminName: string;
+  ownerName: string | null;
+  action: string;
+  botName: string | null;
+  currency: string | null;
+  details: Record<string, unknown>;
+}
+
 export interface CurrencyName {
   id: string;
   abbreviation: string;
@@ -183,6 +204,9 @@ export interface BlockedUser {
   reason: string;
   blockedAt: string;
   level: BlockLevel;
+  botId: string | null;
+  blockedFrom: string | null;
+  blockedBy: string | null;
 }
 
 export type ReverseWindow = "24h" | "7d" | "30d" | "all";
@@ -210,6 +234,7 @@ export interface CurrentUser {
   avatarUrl: string;
   defaultAvatarUrl: string;
   isAdmin: boolean;
+  viewedByAdmin: boolean;
   ownedBots: OwnedBot[];
 }
 

@@ -9,22 +9,15 @@
 
 .exchange-calculator__fields {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: start;
   gap: var(--space-3);
-
-  @media (max-width: 44rem) {
-    grid-template-columns: minmax(0, 1fr);
-    justify-items: stretch;
-  }
 }
 
 .exchange-calculator__swap {
   display: grid;
   place-items: center;
+  justify-self: center;
   width: 2.75rem;
   height: 2.75rem;
-  margin-top: 1.9rem;
   border: 1px solid var(--line-strong);
   border-radius: 50%;
   background-color: var(--surface-raised);
@@ -36,16 +29,6 @@
   &:hover {
     border-color: var(--accent);
     transform: rotate(180deg);
-  }
-
-  @media (max-width: 44rem) {
-    justify-self: center;
-    margin-top: 0;
-    transform: rotate(90deg);
-
-    &:hover {
-      transform: rotate(270deg);
-    }
   }
 
   @media (prefers-reduced-motion: reduce) {

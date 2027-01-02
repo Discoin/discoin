@@ -1,4 +1,5 @@
 import type { Currency } from "../api/types.js";
+import type { TradeableCurrency } from "./currencies.js";
 import { calculatePayout, calculateRequiredAmount } from "./exchange.js";
 import { formatAmount } from "./format.js";
 
@@ -8,7 +9,7 @@ export type ConverterSide = "send" | "receive";
 
 export interface ConverterInput {
   from: Currency;
-  to: Currency;
+  to: TradeableCurrency;
   edited: ConverterSide;
   text: string;
 }
@@ -44,6 +45,19 @@ function amountProblem(amount: number): string | undefined {
   if (!hasAtMostCents(amount)) return "Use at most 2 decimals, like 12.50.";
 
   return undefined;
+}
+
+export function payoutBetween(
+  from: Currency,
+  to: TradeableCurrency,
+  amount: number,
+): number {
+  const payout = calculatePayout(amount, {
+    from: from.reserve,
+    to: to.reserve,
+  });
+
+  return to.wholePayouts ? Math.floor(payout) : payout;
 }
 
 function sendLimitMessage(from: Currency): string {
@@ -87,10 +101,7 @@ function convertFromSend(input: ConverterInput, amount: number): Conversion {
     });
   }
 
-  const payout = calculatePayout(amount, {
-    from: input.from.reserve,
-    to: input.to.reserve,
-  });
+  const payout = payoutBetween(input.from, input.to, amount);
   if (payout === 0) {
     return unconverted(input, {
       side: "send",
@@ -102,6 +113,13 @@ function convertFromSend(input: ConverterInput, amount: number): Conversion {
 }
 
 function convertFromReceive(input: ConverterInput, payout: number): Conversion {
+  if (input.to.wholePayouts && !Number.isInteger(payout)) {
+    return unconverted(input, {
+      side: "receive",
+      message: `${input.to.abbreviation} only pays out whole amounts, like 12.`,
+    });
+  }
+
   const reserves = { from: input.from.reserve, to: input.to.reserve };
   if (payout >= reserves.to) {
     return unconverted(input, {
@@ -118,7 +136,7 @@ function convertFromReceive(input: ConverterInput, payout: number): Conversion {
     });
   }
 
-  return settled(input, amount, calculatePayout(amount, reserves));
+  return settled(input, amount, payoutBetween(input.from, input.to, amount));
 }
 
 export function convert(input: ConverterInput): Conversion {

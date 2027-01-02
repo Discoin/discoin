@@ -116,6 +116,7 @@ def test_callback_logs_the_user_in(client: TestClient, connection: psycopg.Conne
         "avatarUrl": f"https://cdn.discordapp.com/avatars/{USER_ID}/abc123.png?size=64",
         "defaultAvatarUrl": "https://cdn.discordapp.com/embed/avatars/0.png",
         "isAdmin": False,
+        "viewedByAdmin": False,
         "ownedBots": [],
     }
 

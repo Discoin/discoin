@@ -33,3 +33,12 @@ export function RemoveButton({ subject, onClick }: RowButtonProps) {
     </Button>
   );
 }
+
+export function ViewAsOwnerButton({ subject, onClick }: RowButtonProps) {
+  return (
+    <Button variant="outline" onClick={onClick}>
+      View as owner
+      <span class="visually-hidden"> of {subject}</span>
+    </Button>
+  );
+}

@@ -41,7 +41,7 @@ const LEADING_SECTIONS = [OVERVIEW, AUTHENTICATION, ERRORS, RATE_LIMITS];
 
 const ERROR_EXAMPLE = json({
   status: 400,
-  message: "Enter a Discord user ID, like 412358906715234305.",
+  message: "Enter a Discord user ID, like 123456789012345678.",
   field: "userId",
 });
 
@@ -201,10 +201,11 @@ function Overview() {
         names, and money is a JSON number with at most 2 decimals.
       </p>
       <p>
-        Once a Discoin admin has registered your bot, generate its API token on
-        the <a href="/owner">Bot owner page</a>. To hear about transactions, set
-        a webhook there if your bot is a web service, or leave it unset and poll
-        the event feed.
+        New to Discoin? Read the <a href="/developers">developer guide</a>{" "}
+        first. Once a Discoin admin has registered your bot, generate its API
+        token on the <a href="/owner">Bot owner page</a>. To hear about
+        transactions, set a webhook there if your bot is a web service, or leave
+        it unset and poll the event feed.
       </p>
     </DocSection>
   );

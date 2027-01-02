@@ -14,7 +14,7 @@ function caretOf(field: Locator) {
 test("the caret follows typing in a Discord ID field on a phone", async ({
   page,
 }) => {
-  await openPage(page, "/owner");
+  await openPage(page, "/owner/blacklist");
   await page.getByRole("button", { name: "Block a user" }).click();
   const field = page.getByRole("dialog").getByLabel("Discord user ID");
   await field.click();

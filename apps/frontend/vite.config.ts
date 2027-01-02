@@ -58,7 +58,13 @@ export default defineConfig({
       prerender: {
         enabled: true,
         renderTarget: "#app",
-        additionalPrerenderRoutes: ["/404", "/currency/OAT", "/docs"],
+        additionalPrerenderRoutes: [
+          "/404",
+          "/currency/OAT",
+          "/guide",
+          "/developers",
+          "/docs",
+        ],
         previewMiddlewareEnabled: true,
         previewMiddlewareFallback: "/404",
       },

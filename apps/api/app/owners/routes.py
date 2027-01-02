@@ -14,7 +14,7 @@ from app.bots.tokens import issue_api_token, issue_test_token
 from app.core.database import Database, Now
 from app.core.errors import ApiError, not_found
 from app.core.models import CamelModel, JsonDecimal
-from app.core.validation import checked_amount
+from app.core.validation import checked_amount, checked_text
 from app.currencies.models import Currency
 from app.currencies.queries import (
     checked_details,
@@ -52,6 +52,7 @@ from app.webhooks.webhook_tests import (
 )
 
 CURRENCY_ID = "currency_id"
+MAX_COMMAND_LENGTH = 100
 
 router = APIRouter(tags=["bot owners"])
 
@@ -178,6 +179,8 @@ class BotSettings(CamelModel):
     has_webhook_secret: bool
     webhook_url: str | None
     exchanges_paused: bool
+    whole_payouts: bool
+    exchange_command: str | None
 
 
 class CurrencySettings(CamelModel):
@@ -200,6 +203,10 @@ class TestTransactionUpdate(CamelModel):
 
 class WebhookUrlUpdate(CamelModel):
     webhook_url: str
+
+
+class ExchangeCommandUpdate(CamelModel):
+    exchange_command: str
 
 
 class DailyCapUpdate(CamelModel):
@@ -232,7 +239,8 @@ def get_bot_settings(owned: OwnedBot, db: Database) -> BotSettings:
     row = db.execute(
         """
         SELECT api_token_hash IS NOT NULL AS has_api_token, test_token_hash IS NOT NULL AS has_test_token,
-            webhook_secret_sealed IS NOT NULL AS has_webhook_secret, webhook_url, exchanges_paused
+            webhook_secret_sealed IS NOT NULL AS has_webhook_secret, webhook_url, exchanges_paused,
+            whole_payouts, exchange_command
         FROM bots WHERE id = %s
         """,
         (owned.bot_id,),
@@ -313,6 +321,27 @@ def resume_exchanges(owned: OwnedBotForWrite, db: Database) -> None:
     db.execute("UPDATE bots SET exchanges_paused = false WHERE id = %s", (owned.bot_id,))
 
 
+@router.put("/bots/{bot_id}/exchange-command", status_code=204)
+def set_exchange_command(owned: OwnedBotForWrite, body: ExchangeCommandUpdate, db: Database) -> None:
+    command = checked_command(body.exchange_command)
+    db.execute("UPDATE bots SET exchange_command = %s WHERE id = %s", (command, owned.bot_id))
+
+
+@router.delete("/bots/{bot_id}/exchange-command", status_code=204)
+def remove_exchange_command(owned: OwnedBotForWrite, db: Database) -> None:
+    db.execute("UPDATE bots SET exchange_command = NULL WHERE id = %s", (owned.bot_id,))
+
+
+@router.put("/bots/{bot_id}/whole-payouts", status_code=204)
+def require_whole_payouts(owned: OwnedBotForWrite, db: Database) -> None:
+    db.execute("UPDATE bots SET whole_payouts = true WHERE id = %s", (owned.bot_id,))
+
+
+@router.delete("/bots/{bot_id}/whole-payouts", status_code=204)
+def allow_decimal_payouts(owned: OwnedBotForWrite, db: Database) -> None:
+    db.execute("UPDATE bots SET whole_payouts = false WHERE id = %s", (owned.bot_id,))
+
+
 @router.put("/currencies/{currency_id}/daily-cap", status_code=204)
 def set_daily_cap(owned: OwnedCurrencyForWrite, body: DailyCapUpdate, db: Database) -> None:
     cap = checked_amount(body.daily_cap, "dailyCap", "daily cap")
@@ -346,6 +375,14 @@ def update_currency_columns(db: Database, currency_id: UUID, columns: dict[str, 
 @router.get("/bots/{bot_id}/transactions/pending")
 def get_pending_transactions(owned: OwnedBot, db: Database) -> list[BotTransaction]:
     return list_pending_into_bot(db, owned.bot_id)
+
+
+def checked_command(value: str) -> str:
+    command = checked_text(value, "exchangeCommand", "command")
+    if len(command) > MAX_COMMAND_LENGTH:
+        raise ApiError(400, f"The command can have at most {MAX_COMMAND_LENGTH} characters.", "exchangeCommand")
+
+    return command
 
 
 def checked_webhook_url(value: str) -> str:

@@ -110,7 +110,7 @@ test("reactivating brings the currency back", async ({ page }) => {
 test("an admin who never logged in shows by their user ID", async ({
   page,
 }) => {
-  await openPage(page, "/admin");
+  await openPage(page, "/admin/admins");
   await page.getByLabel("Discord user ID", { exact: true }).fill(NEW_ADMIN_ID);
   await page.getByRole("button", { name: "Make admin" }).click();
 

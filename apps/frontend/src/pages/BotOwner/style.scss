@@ -9,12 +9,20 @@
   }
 }
 
+.owner-bot-name {
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
 .owner-group {
   display: grid;
   gap: var(--space-6);
   min-width: 0;
-  padding-top: var(--space-6);
-  border-top: 1px solid var(--line);
+
+  &[hidden] {
+    display: none;
+  }
 }
 
 .owner-group__message:focus-visible,

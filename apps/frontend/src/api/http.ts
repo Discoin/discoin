@@ -3,6 +3,7 @@ import { ApiError, ConnectionError, DailyCapError } from "./errors.js";
 import type {
   AdminBot,
   AdminCurrency,
+  AdminLogEntry,
   AdminUser,
   BlockedUser,
   BlockLevel,
@@ -12,6 +13,7 @@ import type {
   Currency,
   CurrencySettings,
   CurrentUser,
+  ListedBot,
   PendingTransaction,
   RemovalPreview,
   ReservePoint,
@@ -190,6 +192,7 @@ export function createHttpApi(): DiscoinApi {
 
       return quote.payout;
     },
+    listBots: () => request<ListedBot[]>("GET", "/bots"),
 
     getMe,
     logout: () => command("POST", "/auth/logout"),
@@ -249,6 +252,16 @@ export function createHttpApi(): DiscoinApi {
     pauseExchanges: (botId) => command("PUT", `/bots/${segment(botId)}/pause`),
     resumeExchanges: (botId) =>
       command("DELETE", `/bots/${segment(botId)}/pause`),
+    requireWholePayouts: (botId) =>
+      command("PUT", `/bots/${segment(botId)}/whole-payouts`),
+    allowDecimalPayouts: (botId) =>
+      command("DELETE", `/bots/${segment(botId)}/whole-payouts`),
+    setExchangeCommand: (botId, exchangeCommand) =>
+      command("PUT", `/bots/${segment(botId)}/exchange-command`, {
+        exchangeCommand,
+      }),
+    removeExchangeCommand: (botId) =>
+      command("DELETE", `/bots/${segment(botId)}/exchange-command`),
     startWebhookTest: (botId) =>
       request<StartedWebhookTest>(
         "POST",
@@ -308,11 +321,21 @@ export function createHttpApi(): DiscoinApi {
     previewBotRemoval: (botId) =>
       request<RemovalPreview>("GET", `/admin/bots/${segment(botId)}/removal`),
     removeBot: (botId) => command("DELETE", `/admin/bots/${segment(botId)}`),
-    globalBlocks: createBlockList("global", "/admin/blocks"),
+    globalBlocks: {
+      ...createBlockList("global", "/admin/blocks"),
+      unblockFromBot: (botId, userId) =>
+        command(
+          "DELETE",
+          `/admin/bots/${segment(botId)}/blocks/${segment(userId)}`,
+        ),
+    },
     listAdmins: () => request<AdminUser[]>("GET", "/admin/admins"),
     grantAdmin: (userId) =>
       request<AdminUser>("POST", "/admin/admins", { userId }),
     removeAdmin: (userId) =>
       command("DELETE", `/admin/admins/${segment(userId)}`),
+    viewAsOwner: (ownerId) => command("PUT", "/admin/view-as", { ownerId }),
+    stopViewingAsOwner: () => command("DELETE", "/admin/view-as"),
+    listAdminLog: () => request<AdminLogEntry[]>("GET", "/admin/log"),
   };
 }

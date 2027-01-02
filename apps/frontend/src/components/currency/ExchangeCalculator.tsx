@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
 import type { Currency } from "../../api/types.js";
 import { convert, type ConverterSide } from "../../lib/converter.js";
-import { findCurrency } from "../../lib/currencies.js";
+import { findCurrency, type TradeableCurrency } from "../../lib/currencies.js";
 import { marketRate } from "../../lib/exchange.js";
 import { formatValue } from "../../lib/format.js";
 import { CurrencyAmountField } from "./CurrencyAmountField.jsx";
@@ -37,7 +37,7 @@ function swapped(state: CalculatorState): CalculatorState {
 }
 
 interface ExchangeCalculatorProps {
-  currencies: Currency[];
+  currencies: TradeableCurrency[];
   initialFromId?: string;
 }
 
@@ -106,7 +106,7 @@ export function ExchangeCalculator({
             aria-hidden="true"
             class="exchange-calculator__swap-icon"
           >
-            <path d="M4 8h14l-4-4M20 16H6l4 4" />
+            <path d="M8 4v14l-4-4M16 20V6l4 4" />
           </svg>
         </button>
         <CurrencyAmountField
@@ -135,6 +135,12 @@ export function ExchangeCalculator({
             </span>{" "}
             per {from.abbreviation}. Bigger trades get less per coin, because
             each trade moves the price.
+          </p>
+        )}
+        {to.wholePayouts && (
+          <p class="exchange-calculator__effective">
+            {to.abbreviation} only pays out whole amounts, so the payout is
+            rounded down.
           </p>
         )}
       </div>
